@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,7 +87,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         val modifier = Modifier.fillMaxSize()
         val id = editingId
         if (id == -1L) {
-            BatchEditor(modifier, expenses, busy, onCancel = { editingId = null }, onSave = { list -> vm.saveBatch(list) { ok -> if (ok) { editingId = null; message("Gastos guardados") } else message("No se pudieron guardar los gastos") } })
+            BatchEditor(modifier, expenses, busy, autoStart = true, onCancel = { editingId = null }, onSave = { list -> vm.saveBatch(list) { ok -> if (ok) { editingId = null; message("Gastos guardados") } else message("No se pudieron guardar los gastos") } })
         } else if (id != null) {
             val expense = expenses.find { it.id == id }
             if (id == 0L || expense != null) key(id) {
@@ -216,17 +219,13 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
     var timestamp by rememberSaveable { mutableLongStateOf(expense?.timestamp ?: System.currentTimeMillis()) }
     var showDate by rememberSaveable { mutableStateOf(false) }
     var voiceMessage by rememberSaveable { mutableStateOf("") }
-    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                val draft = VoiceExpense.parse(spoken)
-                description = draft.description.take(120)
-                amount = draft.cents?.let { Money.edit(it) } ?: ""
-                category = history.firstOrNull { it.description.equals(description, ignoreCase = true) }?.category ?: "Otros"
-                voiceMessage = if (draft.cents == null) "No pude identificar el importe. Revisá el texto e ingresá el precio." else "Revisá los datos antes de guardar."
-            }
-        }
+    val focus = LocalFocusManager.current
+    val (voice, startVoice) = rememberVoiceSession { spoken ->
+        val draft = VoiceExpense.parse(spoken)
+        description = draft.description.take(120)
+        amount = draft.cents?.let { Money.edit(it) } ?: ""
+        category = history.firstOrNull { it.description.equals(description, ignoreCase = true) }?.category ?: "Otros"
+        voiceMessage = if (draft.cents == null) "No pude identificar el importe. Revisá el texto e ingresá el precio." else "Revisá los datos antes de guardar."
     }
     val suggestions = remember(history, description) { frequentItems(history, description) }
     val parsed = Money.parse(amount)
@@ -234,22 +233,7 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         TextButton(onClick = onCancel, enabled = !busy) { Text("‹  Volver", fontSize = 18.sp) }
         Heading(if (expense == null) "Nuevo gasto" else "Editar gasto")
         if (expense == null) {
-            OutlinedButton(onClick = {
-                voiceMessage = ""
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Ej: Compré pan por 2500 pesos")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                }
-                try { voice.launch(intent) } catch (_: ActivityNotFoundException) {
-                    voiceMessage = "El reconocimiento de voz no está disponible. Podés escribir el gasto."
-                } catch (_: SecurityException) {
-                    voiceMessage = "No se pudo acceder al reconocimiento de voz."
-                }
-            }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Text("🎙  Dictar gasto", fontSize = 19.sp)
-            }
+            VoiceControls(voice, { focus.clearFocus(); voiceMessage = ""; startVoice() }, !busy, "🎙 Dictar gasto")
             if (voiceMessage.isNotBlank()) Text(voiceMessage, fontSize = 15.sp)
         }
         Text("¿Qué compraste?", fontSize = 19.sp, fontWeight = FontWeight.Medium)
@@ -266,12 +250,12 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
             }
         }
         Text("¿Cuánto gastaste?", fontSize = 19.sp, fontWeight = FontWeight.Medium)
-        OutlinedTextField(amount, { if (it.length <= 24) amount = it }, prefix = { Text("$ ") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = !busy, isError = amount.isNotBlank() && parsed == null, supportingText = { if (amount.isNotBlank() && parsed == null) Text("Ingresá un importe mayor a cero") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(amount, { if (it.length <= 24) amount = it }, prefix = { Text("$ ") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, enabled = !busy, isError = amount.isNotBlank() && parsed == null, supportingText = { if (amount.isNotBlank() && parsed == null) Text("Ingresá un importe mayor a cero") }, modifier = Modifier.fillMaxWidth())
         Text("Categoría (opcional)", fontSize = 18.sp)
         categories.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c, fontSize = 16.sp) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) } } }
         val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         OutlinedButton(onClick = { showDate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
-        Button(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 20.sp) }
+        Button(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 20.sp) }
         if (expense != null) OutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Eliminar gasto", color = MaterialTheme.colorScheme.error) }
     }
     if (showDate) {

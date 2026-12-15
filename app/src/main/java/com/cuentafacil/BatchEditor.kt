@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +31,7 @@ private val rowSaver = listSaver<List<BatchRow>, String>(
 private val batchCategories = listOf("Comida", "Transporte", "Salud", "Servicios", "Hogar", "Otros")
 
 @Composable
-fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, onCancel: () -> Unit, onSave: (List<Expense>) -> Unit) {
+fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoStart: Boolean = false, onCancel: () -> Unit, onSave: (List<Expense>) -> Unit) {
     var rows by rememberSaveable(stateSaver = rowSaver) { mutableStateOf(emptyList<BatchRow>()) }
     var transcript by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("") }
@@ -48,30 +51,18 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, onCan
             } finally { processing = false }
         }
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
-                transcript = it
-                process(it)
-            }
-        }
+    val focus = LocalFocusManager.current
+    var started by rememberSaveable { mutableStateOf(false) }
+    val (voice, startVoice) = rememberVoiceSession(autoStart = autoStart && !started) { text ->
+        transcript = text
+        process(text)
     }
-    val enabled = !busy && !processing
+    LaunchedEffect(Unit) { started = true }
+    val enabled = !busy && !processing && !voice.active && !voice.finishing
     Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
         Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
-        Button(onClick = {
-            try {
-                launcher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Pan por 2000, leche por 1500")
-                })
-            } catch (_: ActivityNotFoundException) { status = "No hay reconocimiento de voz. Podés escribir la lista." }
-              catch (_: SecurityException) { status = "No se pudo abrir el reconocimiento de voz." }
-        }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(if (rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando", fontSize = 19.sp)
-        }
+        VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando")
         OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("O escribí una lista") }, modifier = Modifier.fillMaxWidth())
         OutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
         if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -81,7 +72,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, onCan
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(row.name, { edit(row.copy(name = it.take(120))) }, enabled = enabled, label = { Text("Producto") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
                     batchCategories.chunked(2).forEach { group ->
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             group.forEach { c -> FilterChip(selected = row.category == c, onClick = { edit(row.copy(category = c)) }, enabled = enabled, label = { Text(c) }, modifier = Modifier.weight(1f)) }
