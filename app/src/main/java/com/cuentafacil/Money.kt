@@ -1,0 +1,21 @@
+package com.cuentafacil
+
+import java.math.BigDecimal
+import java.text.NumberFormat
+import java.util.Locale
+
+object Money {
+    private val locale = Locale.forLanguageTag("es-AR")
+    fun format(cents: Long): String = NumberFormat.getCurrencyInstance(locale).format(BigDecimal.valueOf(cents, 2))
+    // Argentine notation: 12.500,50 or 12500,50; ungrouped decimal point also accepted.
+    fun parse(input: String): Long? {
+        val s = input.trim().replace(" ", "")
+        val normalized = when {
+            s.matches(Regex("[0-9]{1,3}(\\.[0-9]{3})+(,[0-9]{1,2})?")) -> s.replace(".", "").replace(',', '.')
+            s.matches(Regex("[0-9]+([,.][0-9]{1,2})?")) -> s.replace(',', '.')
+            else -> return null
+        }
+        return runCatching { BigDecimal(normalized).movePointRight(2).longValueExact() }.getOrNull()?.takeIf { it in 1..999999999999L }
+    }
+    fun edit(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString().replace('.', ',')
+}
