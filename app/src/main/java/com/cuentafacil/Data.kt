@@ -14,6 +14,7 @@ data class Expense(@PrimaryKey(autoGenerate = true) val id: Long = 0, val descri
 interface ExpenseDao {
     @Query("SELECT * FROM expenses ORDER BY timestamp DESC, id DESC") fun observe(): Flow<List<Expense>>
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(expense: Expense)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertAll(expenses: List<Expense>)
     @Update suspend fun update(expense: Expense)
     @Delete suspend fun delete(expense: Expense)
 }
@@ -27,6 +28,7 @@ class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
     fun save(expense: Expense, result: (Boolean) -> Unit) = execute(result) { if (expense.id == 0L) dao.insert(expense) else dao.update(expense) }
+    fun saveBatch(expenses: List<Expense>, result: (Boolean) -> Unit) = execute(result) { dao.insertAll(expenses) }
     fun delete(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.delete(expense) }
     fun restore(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.insert(expense) }
     private fun execute(result: (Boolean) -> Unit, action: suspend () -> Unit) {

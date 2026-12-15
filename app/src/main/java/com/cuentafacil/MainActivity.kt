@@ -77,13 +77,15 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
         val modifier = Modifier.fillMaxSize()
         val id = editingId
-        if (id != null) {
+        if (id == -1L) {
+            BatchEditor(modifier, expenses, busy, onCancel = { editingId = null }, onSave = { list -> vm.saveBatch(list) { ok -> if (ok) { editingId = null; message("Gastos guardados") } else message("No se pudieron guardar los gastos") } })
+        } else if (id != null) {
             val expense = expenses.find { it.id == id }
             if (id == 0L || expense != null) key(id) {
                 Editor(modifier, expense, expenses, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L })
             "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L })
             else -> Summary(modifier, expenses)
         }
@@ -100,7 +102,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { Button(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋  Agregar gasto", fontSize = 20.sp) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit) {
     val today = LocalDate.now()
     val month = YearMonth.from(today)
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
@@ -115,6 +117,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             }
         }
         item { AddButton(add) }
+        item { OutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar lista de compras", fontSize = 19.sp) } }
         item { Text("Últimos gastos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (expenses.isEmpty()) item { Text("Todavía no registraste gastos. Tocá Agregar gasto para comenzar.", fontSize = 17.sp) }
         items(expenses.take(10), key = { it.id }) { ExpenseRow(it, edit) }
