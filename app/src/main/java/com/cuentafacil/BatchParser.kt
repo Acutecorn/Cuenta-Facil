@@ -14,9 +14,9 @@ object BatchParser {
     private val lead = Regex("^(?:(?:compr[eé]|pagu[eé]|gast[eé]|anot[aá]|tambi[eé]n|despu[eé]s|y|en|de)\\s+)+", RegexOption.IGNORE_CASE)
     private val connector = Regex("\\s+(?:por|a|cost[oó]|me sali[oó]|me cost[oó]|sale|costaron|salieron|a raz[oó]n de)\\s*$", RegexOption.IGNORE_CASE)
     private val perUnit = Regex("^\\s*(?:cada uno|cada una|cada|por unidad|la unidad)\\b", RegexOption.IGNORE_CASE)
-    private val correction = Regex("^\\s*[,;]?\\s*(?:no|perd[oó]n|digo|mejor|quise decir)\\s*[,;]?\\s*", RegexOption.IGNORE_CASE)
+    private val correction = Regex("^[\\s,;.!?:]*(?:no|perd[oó]n|digo|mejor|quise decir)\\b[\\s,;.!?:]*(?:(?:son|eran|fueron|por|en realidad|perd[oó]n|digo)\\b[\\s,;.!?:]*)*", RegexOption.IGNORE_CASE)
     private val separator = Regex("^[\\s,;.!?:]+")
-    private val amountLead = Regex("^(?:pagu[eé]|gast[eé])\\s*$", RegexOption.IGNORE_CASE)
+    private val amountLead = Regex("^(?:(?:y|tambi[eé]n|despu[eé]s)\\s+)*(?:pagu[eé]|gast[eé])\\s*$", RegexOption.IGNORE_CASE)
     private val priceFirst = Regex("^\\s+(?:de|en)\\s+", RegexOption.IGNORE_CASE)
     private data class Token(val raw: String, val start: Int, val end: Int) { val key get() = fold(raw) }
     private data class Amount(val cents: Long, val next: Int)
@@ -102,13 +102,13 @@ object BatchParser {
             val end = ts[a.next-1].end
             // Numbers at the start of a product (e.g. "dos paquetes") are not prices.
             val explicit = connector.containsMatchIn(before) || t.raw == "$" || ts.getOrNull(a.next-1)?.key in setOf("pesos","peso","ars","luca","lucas")
-            if (desc.isBlank() && !amountLead.matches(before.trim()) && !priceFirst.containsMatchIn(raw.substring(end))) { i = a.next; continue }
+            if (desc.isBlank() && !amountLead.matches(last.trim()) && !priceFirst.containsMatchIn(raw.substring(end))) { i = a.next; continue }
             if (!explicit && desc.isNotBlank() && a.next < ts.size && ts[a.next].key in setOf("kilo","kilos","gramos","litro","litros","paquete","paquetes","unidad","unidades","botella","botellas")) { i = a.next; continue }
             var finalEnd = end
             var value = a.cents
             // Explicit price-first wording: "gasté 5000 en nafta".
             val pf = priceFirst.find(raw.substring(end))
-            if (pf != null && (desc.isBlank() || amountLead.matches(before.trim()))) {
+            if (pf != null && (desc.isBlank() || amountLead.matches(last.trim()))) {
                 val start = end + pf.range.last+1
                 val stop = Regex("[,;\\n]|\\s+y\\s+",RegexOption.IGNORE_CASE).find(raw,start)?.range?.first ?: raw.length
                 desc = name(raw.substring(start,stop))
@@ -132,7 +132,7 @@ object BatchParser {
                 val start = finalEnd + fix.range.last+1
                 val j = ts.indexOfFirst { it.start >= start }
                 val replacement = if (j >= 0) amount(ts,j) else null
-                if (replacement != null && ts[j].start == start) {
+                if (replacement != null && raw.substring(start, ts[j].start).isBlank()) {
                     value = replacement.cents
                     finalEnd = ts[replacement.next-1].end
                 }
