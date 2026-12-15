@@ -63,7 +63,6 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     fun message(text: String) { scope.launch { snackbar.showSnackbar(text) } }
     BackHandler(editingId != null || tab != "Inicio") { if (!busy) { if (editingId != null) editingId = null else tab = "Inicio" } }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (editingId == null) NavigationBar {
                 listOf("Inicio" to "⌂", "Historial" to "≡", "Resumen" to "▥").forEach { (name, symbol) ->
@@ -72,7 +71,11 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             }
         }
     ) { padding ->
-        val modifier = Modifier.padding(padding).fillMaxSize()
+        // Reserve layout space for notifications instead of overlaying editor buttons.
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            SnackbarHost(snackbar, modifier = Modifier.fillMaxWidth())
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+        val modifier = Modifier.fillMaxSize()
         val id = editingId
         if (id != null) {
             val expense = expenses.find { it.id == id }
@@ -84,10 +87,12 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L })
             else -> Summary(modifier, expenses)
         }
+            }
+        }
     }
     deleting?.let { e ->
         AlertDialog(onDismissRequest = { if (!busy) deleting = null }, title = { Text("¿Eliminar gasto?") }, text = { Text("${e.description} · ${Money.format(e.cents)}") }, confirmButton = {
-            TextButton(enabled = !busy, onClick = { vm.delete(e) { ok -> if (ok) { deleting = null; editingId = null; scope.launch { if (snackbar.showSnackbar("Gasto eliminado", "Deshacer", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.restore(e) { restored -> message(if (restored) "Gasto restaurado" else "No se pudo restaurar") } } } else message("No se pudo eliminar") } }) { Text("Eliminar") }
+            TextButton(enabled = !busy, onClick = { vm.delete(e) { ok -> if (ok) { deleting = null; editingId = null; scope.launch { if (snackbar.showSnackbar("Gasto eliminado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.restore(e) { restored -> message(if (restored) "Gasto restaurado" else "No se pudo restaurar") } } } else message("No se pudo eliminar") } }) { Text("Eliminar") }
         }, dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null }) { Text("Cancelar") } })
     }
 }
