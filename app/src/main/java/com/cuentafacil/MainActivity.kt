@@ -1,6 +1,12 @@
 package com.cuentafacil
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.app.Activity
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -71,7 +77,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         if (id != null) {
             val expense = expenses.find { it.id == id }
             if (id == 0L || expense != null) key(id) {
-                Editor(modifier, expense, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
+                Editor(modifier, expense, expenses, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
             "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id })
@@ -136,18 +142,62 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun Editor(modifier: Modifier, expense: Expense?, busy: Boolean, onCancel: () -> Unit, onSave: (Expense) -> Unit, onDelete: () -> Unit) {
+@Composable private fun Editor(modifier: Modifier, expense: Expense?, history: List<Expense>, busy: Boolean, onCancel: () -> Unit, onSave: (Expense) -> Unit, onDelete: () -> Unit) {
     var description by rememberSaveable { mutableStateOf(expense?.description ?: "") }
     var amount by rememberSaveable { mutableStateOf(expense?.let { Money.edit(it.cents) } ?: "") }
     var category by rememberSaveable { mutableStateOf(expense?.category ?: "Otros") }
     var timestamp by rememberSaveable { mutableLongStateOf(expense?.timestamp ?: System.currentTimeMillis()) }
     var showDate by rememberSaveable { mutableStateOf(false) }
+    var voiceMessage by rememberSaveable { mutableStateOf("") }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                val draft = VoiceExpense.parse(spoken)
+                description = draft.description.take(120)
+                amount = draft.cents?.let { Money.edit(it) } ?: ""
+                category = history.firstOrNull { it.description.equals(description, ignoreCase = true) }?.category ?: "Otros"
+                voiceMessage = if (draft.cents == null) "No pude identificar el importe. Revisá el texto e ingresá el precio." else "Revisá los datos antes de guardar."
+            }
+        }
+    }
+    val suggestions = remember(history, description) { frequentItems(history, description) }
     val parsed = Money.parse(amount)
     Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         TextButton(onClick = onCancel, enabled = !busy) { Text("‹  Volver", fontSize = 18.sp) }
         Heading(if (expense == null) "Nuevo gasto" else "Editar gasto")
+        if (expense == null) {
+            OutlinedButton(onClick = {
+                voiceMessage = ""
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Ej: Compré pan por 2500 pesos")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                try { voice.launch(intent) } catch (_: ActivityNotFoundException) {
+                    voiceMessage = "El reconocimiento de voz no está disponible. Podés escribir el gasto."
+                } catch (_: SecurityException) {
+                    voiceMessage = "No se pudo acceder al reconocimiento de voz."
+                }
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text("🎙  Dictar gasto", fontSize = 19.sp)
+            }
+            if (voiceMessage.isNotBlank()) Text(voiceMessage, fontSize = 15.sp)
+        }
         Text("¿Qué compraste?", fontSize = 19.sp, fontWeight = FontWeight.Medium)
         OutlinedTextField(description, { if (it.length <= 120) description = it }, placeholder = { Text("Ej: Pan, leche, carne") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        if (expense == null && suggestions.isNotEmpty()) {
+            Text("Compras frecuentes", fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            suggestions.forEach { suggestion ->
+                OutlinedButton(onClick = {
+                    description = suggestion.description
+                    category = suggestion.category
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(suggestion.description, fontSize = 17.sp)
+                }
+            }
+        }
         Text("¿Cuánto gastaste?", fontSize = 19.sp, fontWeight = FontWeight.Medium)
         OutlinedTextField(amount, { if (it.length <= 24) amount = it }, prefix = { Text("$ ") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = !busy, isError = amount.isNotBlank() && parsed == null, supportingText = { if (amount.isNotBlank() && parsed == null) Text("Ingresá un importe mayor a cero") }, modifier = Modifier.fillMaxWidth())
         Text("Categoría (opcional)", fontSize = 18.sp)
