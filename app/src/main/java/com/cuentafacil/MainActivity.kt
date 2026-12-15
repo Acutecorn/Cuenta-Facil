@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
 private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val backupState by vm.backupState.collectAsStateWithLifecycle()
     var homeDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
     var historyDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableStateOf("Inicio") }
@@ -90,7 +91,8 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
                 Editor(modifier, expense, expenses, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it })
+            "Respaldo" -> BackupScreen(modifier, vm, backupState, busy, expenses.size, { tab = "Inicio" }, ::message)
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" })
             "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it })
             else -> Summary(modifier, expenses)
         }
@@ -128,11 +130,12 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { Button(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋  Agregar gasto", fontSize = 20.sp) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit) {
     val pending = expenses.filterNot { it.paid }.sumOf { it.cents }
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
-        item { Heading("Mis gastos") }
+        item { Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; TextButton(onClick = backup) { Text("Respaldo") } } }
+        if (backupState.failed || !backupState.configured) item { OutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "⚠ Revisar copia de seguridad" else "Protegé tus datos · Configurar respaldo") } }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
