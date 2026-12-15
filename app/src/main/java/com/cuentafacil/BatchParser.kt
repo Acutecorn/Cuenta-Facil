@@ -1,10 +1,155 @@
 package com.cuentafacil
 
+import java.text.Normalizer
+import java.util.Locale
+
 object BatchParser {
-    private val numberWords = "un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\\p{L}+|veinte|veinti\\p{L}+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|\\p{L}*cientos|quinientos|mil|mill[oó]n|millones|pesos|centavos"
-    private val split = Regex("[;\\n]+|,(?!\\d)|\\.(?=\\s+\\p{L})|\\s+y\\s+(?!(?:$numberWords)\\b|\\d)", RegexOption.IGNORE_CASE)
-    fun parse(text: String): List<VoiceDraft> = text.split(split)
-        .map { it.trim().replace(Regex("^(?:y|tambi[eé]n)\\s+", RegexOption.IGNORE_CASE), "") }
-        .filter { it.isNotBlank() }
-        .map { VoiceExpense.parse(it) }
+    private fun fold(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+    private val units = listOf("cero","uno","dos","tres","cuatro","cinco","seis","siete","ocho","nueve","diez","once","doce","trece","catorce","quince","dieciseis","diecisiete","dieciocho","diecinueve","veinte","veintiuno","veintidos","veintitres","veinticuatro","veinticinco","veintiseis","veintisiete","veintiocho","veintinueve")
+        .withIndex().associate { it.value to it.index } + mapOf("un" to 1,"una" to 1,"veintiun" to 21,"veintiuna" to 21)
+    private val tens = listOf("treinta","cuarenta","cincuenta","sesenta","setenta","ochenta","noventa").withIndex().associate { it.value to (it.index+3)*10 }
+    private val hundreds = mapOf("cien" to 100,"ciento" to 100,"doscientos" to 200,"trescientos" to 300,"cuatrocientos" to 400,"quinientos" to 500,"seiscientos" to 600,"setecientos" to 700,"ochocientos" to 800,"novecientos" to 900)
+    private val scale = mapOf("mil" to 1000L,"luca" to 1000L,"lucas" to 1000L,"millon" to 1000000L,"millones" to 1000000L)
+    private val tokenPattern = Regex("[0-9]+(?:[.,][0-9]+)*|\\p{L}+|[$,;.!?\\n:]")
+    private val lead = Regex("^(?:(?:compr[eé]|pagu[eé]|gast[eé]|anot[aá]|tambi[eé]n|despu[eé]s|y|en|de)\\s+)+", RegexOption.IGNORE_CASE)
+    private val connector = Regex("\\s+(?:por|a|cost[oó]|me sali[oó]|me cost[oó]|sale|costaron|salieron|a raz[oó]n de)\\s*$", RegexOption.IGNORE_CASE)
+    private val perUnit = Regex("^\\s*(?:cada uno|cada una|cada|por unidad|la unidad)\\b", RegexOption.IGNORE_CASE)
+    private val correction = Regex("^\\s*[,;]?\\s*(?:no|perd[oó]n|digo|mejor|quise decir)\\s*[,;]?\\s*", RegexOption.IGNORE_CASE)
+    private val separator = Regex("^[\\s,;.!?:]+")
+    private val amountLead = Regex("^(?:pagu[eé]|gast[eé])\\s*$", RegexOption.IGNORE_CASE)
+    private val priceFirst = Regex("^\\s+(?:de|en)\\s+", RegexOption.IGNORE_CASE)
+    private data class Token(val raw: String, val start: Int, val end: Int) { val key get() = fold(raw) }
+    private data class Amount(val cents: Long, val next: Int)
+    private fun tokens(s: String) = tokenPattern.findAll(s).map { Token(it.value,it.range.first,it.range.last+1) }.toList()
+    private fun small(ts: List<Token>, start: Int): Pair<Long,Int>? {
+        var i = start
+        var n = 0L
+        val first = ts.getOrNull(i)?.key ?: return null
+        if (first in hundreds) { n += hundreds.getValue(first); i++; if (first == "cien") return n to i }
+        val k = ts.getOrNull(i)?.key
+        if (k in tens) {
+            n += tens.getValue(k!!); i++
+            val u = ts.getOrNull(i+1)?.key
+            if (ts.getOrNull(i)?.key == "y" && u in units && units.getValue(u!!) in 1..9) { n += units.getValue(u); i += 2 }
+        } else if (k in units) { n += units.getValue(k!!); i++ }
+        else if (i == start && first.matches(Regex("[0-9]+"))) { n = first.toLongOrNull()?.takeIf { it <= 9999999999L } ?: return null; i++ }
+        return if (i == start) null else n to i
+    }
+    private fun whole(ts: List<Token>, start: Int): Pair<Long,Int>? {
+        var i = start
+        var total = 0L
+        var previousScale = Long.MAX_VALUE
+        while (i < ts.size) {
+            val part = small(ts,i)
+            val after = part?.second ?: i
+            val sc = scale[ts.getOrNull(after)?.key]
+            if (sc != null && sc < previousScale) {
+                total += (part?.first ?: 1L)*sc
+                if (total > 9999999999L) return null
+                previousScale = sc; i = after+1
+            } else {
+                if (part != null) { total += part.first; i = after }
+                break
+            }
+        }
+        return if (i > start && total <= 9999999999L) total to i else null
+    }
+    private fun amount(ts: List<Token>, start: Int): Amount? {
+        var i = start
+        if (ts.getOrNull(i)?.raw == "$") i++
+        val first = ts.getOrNull(i) ?: return null
+        val numeric = Money.parse(first.raw)
+        val w = whole(ts,i)
+        var cents: Long
+        if (w != null && (numeric == null || w.second > i+1)) { cents = w.first*100; i = w.second }
+        else if (numeric != null) { cents = numeric; i++ }
+        else return null
+        if (ts.getOrNull(i)?.key in setOf("peso","pesos","ars")) i++
+        // Only interpret a following number as cents when explicitly indicated.
+        val join = ts.getOrNull(i)?.key
+        if (join == "con" || join == "y" || join == "coma") {
+            val p = small(ts,i+1)
+            if (p != null && p.first in 0..99 && (join == "coma" || ts.getOrNull(p.second)?.key in setOf("centavo","centavos"))) {
+                cents += if (join == "coma" && p.first < 10 && ts.getOrNull(i+1)?.raw?.length == 1) p.first*10 else p.first
+                i = p.second
+                if (ts.getOrNull(i)?.key in setOf("centavo","centavos")) i++
+            }
+        }
+        return Amount(cents,i).takeIf { cents in 1..999999999999L }
+    }
+    private fun name(s: String) = s.trim().trim(',', ';', '.', ':', '!', '?').trim().replace(lead,"").trim()
+    private fun quantity(s: String): Long? {
+        val ts = tokens(s)
+        val q = whole(ts,0) ?: return null
+        return q.first.takeIf { it in 1..10000 && q.second < ts.size }
+    }
+    fun parse(text: String): List<VoiceDraft> {
+        val raw = text.trim()
+        if (raw.isBlank()) return emptyList()
+        val ts = tokens(raw)
+        val result = mutableListOf<VoiceDraft>()
+        var cursor = 0
+        var i = 0
+        while (i < ts.size) {
+            val t = ts[i]
+            if (t.start < cursor) { i++; continue }
+            val a = amount(ts,i)
+            if (a == null) { i++; continue }
+            val before = raw.substring(cursor,t.start)
+            val chunks = before.split(Regex("[;\\n]+|,(?![0-9])")).map { it.trim() }.filter { it.isNotBlank() }
+            val last = chunks.lastOrNull() ?: before
+            var desc = name(last.replace(connector,""))
+            val end = ts[a.next-1].end
+            // Numbers at the start of a product (e.g. "dos paquetes") are not prices.
+            val explicit = connector.containsMatchIn(before) || t.raw == "$" || ts.getOrNull(a.next-1)?.key in setOf("pesos","peso","ars","luca","lucas")
+            if (desc.isBlank() && !amountLead.matches(before.trim()) && !priceFirst.containsMatchIn(raw.substring(end))) { i = a.next; continue }
+            if (!explicit && desc.isNotBlank() && a.next < ts.size && ts[a.next].key in setOf("kilo","kilos","gramos","litro","litros","paquete","paquetes","unidad","unidades","botella","botellas")) { i = a.next; continue }
+            var finalEnd = end
+            var value = a.cents
+            // Explicit price-first wording: "gasté 5000 en nafta".
+            val pf = priceFirst.find(raw.substring(end))
+            if (pf != null && (desc.isBlank() || amountLead.matches(before.trim()))) {
+                val start = end + pf.range.last+1
+                val stop = Regex("[,;\\n]|\\s+y\\s+",RegexOption.IGNORE_CASE).find(raw,start)?.range?.first ?: raw.length
+                desc = name(raw.substring(start,stop))
+                finalEnd = stop
+            }
+            if (desc.isBlank()) { i = a.next; continue }
+            val unit = perUnit.find(raw.substring(finalEnd))
+            if (unit != null) {
+                val q = quantity(desc)
+                if (q == null || value > 999999999999L/q) {
+                    result.add(VoiceDraft(desc + " (precio por unidad)",null))
+                    finalEnd += unit.range.last+1
+                    cursor = finalEnd; i = a.next; continue
+                }
+                value *= q
+                finalEnd += unit.range.last+1
+            }
+            // Explicit spoken corrections replace the immediately preceding price.
+            val fix = correction.find(raw.substring(finalEnd))
+            if (fix != null) {
+                val start = finalEnd + fix.range.last+1
+                val j = ts.indexOfFirst { it.start >= start }
+                val replacement = if (j >= 0) amount(ts,j) else null
+                if (replacement != null && ts[j].start == start) {
+                    value = replacement.cents
+                    finalEnd = ts[replacement.next-1].end
+                }
+            }
+            chunks.dropLast(1).map(::name).filter { it.isNotBlank() }.forEach { result.add(VoiceDraft(it,null)) }
+            result.add(VoiceDraft(desc,value))
+            cursor = finalEnd
+            i = a.next
+            while (i < ts.size && ts[i].start < cursor) i++
+            val tail = raw.substring(cursor)
+            val sep = separator.find(tail)
+            if (sep != null) cursor += sep.range.last+1
+        }
+        val remaining = raw.substring(cursor).trim()
+        if (remaining.isNotBlank()) {
+            remaining.split(Regex("[,;\\n]+|\\s+y\\s+",RegexOption.IGNORE_CASE)).map(::name).filter { it.isNotBlank() }.forEach { result.add(VoiceDraft(it,null)) }
+        }
+        return result.ifEmpty { listOf(VoiceDraft(raw,null)) }
+    }
 }
