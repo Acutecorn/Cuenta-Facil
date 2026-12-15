@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +57,8 @@ class MainActivity : ComponentActivity() {
 private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    var homeDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
+    var historyDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableStateOf("Inicio") }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<Expense?>(null) }
@@ -86,8 +90,8 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
                 Editor(modifier, expense, expenses, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it })
-            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it })
+            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it })
             else -> Summary(modifier, expenses)
         }
             }
@@ -124,25 +128,52 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { Button(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋  Agregar gasto", fontSize = 20.sp) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit) {
-    val today = LocalDate.now()
-    val month = YearMonth.from(today)
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit) {
+    val pending = expenses.filterNot { it.paid }.sumOf { it.cents }
+    val paid = expenses.filter { it.paid }.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Heading("Mis gastos") }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Total gastado este mes", fontSize = 17.sp)
-                    Text(Money.format(expenses.filter { YearMonth.from(it.localDate()) == month }.sumOf { it.cents }), fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                    Text("Hoy: ${Money.format(expenses.filter { it.localDate() == today }.sumOf { it.cents })}", fontSize = 17.sp)
+                    Text("Total pendiente de pago", fontSize = 17.sp)
+                    Text(Money.format(pending), fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    HorizontalDivider()
+                    Text("Pagado: ${Money.format(paid)}", fontSize = 17.sp)
+                    Text("Total registrado: ${Money.format(pending + paid)}", fontSize = 16.sp)
                 }
             }
         }
         item { AddButton(add) }
         item { OutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar lista de compras", fontSize = 19.sp) } }
-        item { Text("Últimos gastos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-        if (expenses.isEmpty()) item { Text("Todavía no registraste gastos. Tocá Agregar gasto para comenzar.", fontSize = 17.sp) }
-        items(expenses.take(10), key = { it.id }) { ExpenseRow(it, edit, actions) }
+        item { Text("Gastos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        dailyExpenses(expenses, expanded, expand, edit, actions, includeToday = true)
+    }
+}
+
+private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: String?, expand: (String?) -> Unit, edit: (Expense) -> Unit, actions: (Expense) -> Unit, includeToday: Boolean = false, expandAll: Boolean = false) {
+    val today = LocalDate.now()
+    val groups = expenses.groupBy { it.localDate() }.toMutableMap()
+    if (includeToday) groups.putIfAbsent(today, emptyList())
+    for ((date, entries) in groups.toSortedMap(reverseOrder())) {
+        val key = date.toString()
+        val open = expanded == key || expandAll
+        item(key = "day-$key") {
+            Card(onClick = { expand(if (open) null else key) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(when (date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE", locale)).replaceFirstChar { it.uppercase(locale) } }, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodySmall)
+                        Text("Pendiente: ${Money.format(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.Medium)
+                    }
+                    Text(if (open) "⌃" else "⌄", fontSize = 26.sp)
+                }
+            }
+        }
+        if (open) {
+            if (entries.isEmpty()) item(key = "empty-$key") { Text("No hay gastos registrados para este día.", modifier = Modifier.padding(12.dp)) }
+            items(entries, key = { it.id }) { ExpenseRow(it, edit, actions) }
+        }
     }
 }
 
@@ -151,17 +182,17 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { edit(e) }, onLongClick = { actions(e) }, onLongClickLabel = "Opciones del gasto"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(e.description, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(e.description, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textDecoration = if (e.paid) TextDecoration.LineThrough else TextDecoration.None)
                 Text(e.dateText(), style = MaterialTheme.typography.bodySmall)
                 Text(e.category, style = MaterialTheme.typography.bodySmall)
-                if (e.paid) Text("✓ Pagado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                if (e.paid) Text("✓ Pagado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp) else Text("Pendiente", style = MaterialTheme.typography.bodySmall)
             }
-            Text(Money.format(e.cents), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(Money.format(e.cents), fontSize = 17.sp, fontWeight = FontWeight.Bold, textDecoration = if (e.paid) TextDecoration.LineThrough else TextDecoration.None)
         }
     }
 }
 
-@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit) {
+@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     val filtered = expenses.filter { it.description.contains(search.trim(), ignoreCase = true) || it.category.contains(search.trim(), ignoreCase = true) }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
@@ -169,7 +200,8 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         item { OutlinedTextField(search, { search = it }, label = { Text("Buscar gasto") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { AddButton(add) }
         if (filtered.isEmpty()) item { Text("No hay gastos para mostrar.") }
-        items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions) }
+        if (search.isNotBlank()) items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions) }
+        else dailyExpenses(filtered, expanded, expand, edit, actions)
     }
 }
 
@@ -254,7 +286,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Heading("Resumen") }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { OutlinedButton(onClick = { offset-- }) { Text("‹", fontSize = 22.sp) }; Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)).replaceFirstChar { it.uppercase(locale) }, fontWeight = FontWeight.Bold); OutlinedButton(onClick = { offset++ }) { Text("›", fontSize = 22.sp) } } }
-        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Total del mes"); Text(Money.format(total), fontSize = 32.sp, fontWeight = FontWeight.Bold); Text("${current.size} gastos registrados") } } }
+        item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Total del mes"); Text(Money.format(total), fontSize = 32.sp, fontWeight = FontWeight.Bold); Text("Pendiente: ${Money.format(current.filterNot { it.paid }.sumOf { it.cents })}"); Text("Pagado: ${Money.format(current.filter { it.paid }.sumOf { it.cents })}"); Text("${current.size} gastos registrados") } } }
         item { Text("Gastos por categoría", style = MaterialTheme.typography.titleLarge) }
         items(categories) { category -> val value = current.filter { it.category == category }.sumOf { it.cents }; Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category, fontSize = 17.sp); Text(Money.format(value), fontWeight = FontWeight.Medium) }; LinearProgressIndicator(progress = { if (total == 0L) 0f else (value.toDouble() / total).toFloat() }, modifier = Modifier.fillMaxWidth().height(10.dp)) } }
     }
