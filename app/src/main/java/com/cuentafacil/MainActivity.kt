@@ -58,6 +58,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     var tab by rememberSaveable { mutableStateOf("Inicio") }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<Expense?>(null) }
+    var selected by remember { mutableStateOf<Expense?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun message(text: String) { scope.launch { snackbar.showSnackbar(text) } }
@@ -85,12 +86,33 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
                 Editor(modifier, expense, expenses, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L })
-            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it })
+            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it })
             else -> Summary(modifier, expenses)
         }
             }
         }
+    }
+    selected?.let { e ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text(e.description) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(Money.format(e.cents))
+                    Button(onClick = {
+                        selected = null
+                        vm.setPaid(e) { ok -> message(if (!ok) "No se pudo actualizar el gasto" else if (e.paid) "Gasto marcado como pendiente" else "Gasto marcado como pagado") }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text(if (e.paid) "Marcar como pendiente" else "Pagado", fontSize = 18.sp)
+                    }
+                    OutlinedButton(onClick = { selected = null; deleting = e }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text("Eliminar", color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text("Cancelar") } }
+        )
     }
     deleting?.let { e ->
         AlertDialog(onDismissRequest = { if (!busy) deleting = null }, title = { Text("¿Eliminar gasto?") }, text = { Text("${e.description} · ${Money.format(e.cents)}") }, confirmButton = {
@@ -102,7 +124,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { Button(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋  Agregar gasto", fontSize = 20.sp) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit) {
     val today = LocalDate.now()
     val month = YearMonth.from(today)
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
@@ -120,24 +142,26 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         item { OutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar lista de compras", fontSize = 19.sp) } }
         item { Text("Últimos gastos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (expenses.isEmpty()) item { Text("Todavía no registraste gastos. Tocá Agregar gasto para comenzar.", fontSize = 17.sp) }
-        items(expenses.take(10), key = { it.id }) { ExpenseRow(it, edit) }
+        items(expenses.take(10), key = { it.id }) { ExpenseRow(it, edit, actions) }
     }
 }
 
-@Composable private fun ExpenseRow(e: Expense, edit: (Expense) -> Unit) {
-    Card(onClick = { edit(e) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun ExpenseRow(e: Expense, edit: (Expense) -> Unit, actions: (Expense) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { edit(e) }, onLongClick = { actions(e) }, onLongClickLabel = "Opciones del gasto"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(e.description, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(e.dateText(), style = MaterialTheme.typography.bodySmall)
                 Text(e.category, style = MaterialTheme.typography.bodySmall)
+                if (e.paid) Text("✓ Pagado", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Text(Money.format(e.cents), fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
-@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit) {
+@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     val filtered = expenses.filter { it.description.contains(search.trim(), ignoreCase = true) || it.category.contains(search.trim(), ignoreCase = true) }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
@@ -145,7 +169,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         item { OutlinedTextField(search, { search = it }, label = { Text("Buscar gasto") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { AddButton(add) }
         if (filtered.isEmpty()) item { Text("No hay gastos para mostrar.") }
-        items(filtered, key = { it.id }) { ExpenseRow(it, edit) }
+        items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions) }
     }
 }
 
@@ -212,7 +236,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         categories.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c, fontSize = 16.sp) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) } } }
         val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         OutlinedButton(onClick = { showDate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
-        Button(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp)) } }, enabled = !busy && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 20.sp) }
+        Button(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 20.sp) }
         if (expense != null) OutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Eliminar gasto", color = MaterialTheme.colorScheme.error) }
     }
     if (showDate) {

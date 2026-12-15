@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,17 +33,13 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, onCan
     var transcript by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("") }
     var processing by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("voice_preferences", 0) }
-    var cloud by remember { mutableStateOf(prefs.getBoolean("cloud_consent", false)) }
-    val cloudAvailable = remember { BatchAI.cloudConfigured() }
     val scope = rememberCoroutineScope()
     fun process(text: String) {
         if (text.isBlank() || processing || busy) return
         processing = true
         scope.launch {
             try {
-                val result = BatchAI.parse(text, cloud)
+                val result = BatchAI.parse(text)
                 rows = rows + result.drafts.map { d ->
                     BatchRow(d.description.take(120), d.cents?.let { Money.edit(it) } ?: "", history.firstOrNull { it.description.trim().equals(d.description.trim(), true) }?.category ?: "Otros")
                 }
@@ -65,12 +60,6 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, onCan
     Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
         Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
-        if (cloudAvailable) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Checkbox(checked = cloud, enabled = enabled, onCheckedChange = { cloud = it; prefs.edit().putBoolean("cloud_consent", it).apply() })
-                Text("Permitir enviar el texto dictado a Google Gemini si la IA del teléfono no está disponible.", modifier = Modifier.weight(1f))
-            }
-        }
         Button(onClick = {
             try {
                 launcher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {

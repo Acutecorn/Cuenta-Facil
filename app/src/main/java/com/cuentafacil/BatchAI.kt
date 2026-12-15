@@ -2,12 +2,6 @@ package com.cuentafacil
 
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.common.FeatureStatus
-import com.google.firebase.FirebaseApp
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
-import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -15,7 +9,6 @@ import org.json.JSONArray
 data class BatchResult(val drafts: List<VoiceDraft>, val source: String)
 
 object BatchAI {
-    fun cloudConfigured(): Boolean = try { FirebaseApp.getInstance(); true } catch (_: IllegalStateException) { false }
 
     private fun prompt(text: String) = """
         Extraé todos los gastos de una transcripción en español argentino.
@@ -48,7 +41,7 @@ object BatchAI {
             try { decode(call()) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } catch (_: LinkageError) { null }
         }
 
-    suspend fun parse(text: String, cloudAllowed: Boolean): BatchResult {
+    suspend fun parse(text: String): BatchResult {
         val local = BatchParser.parse(text)
         val nano = attempt(7000) {
             val model = Generation.getClient()
@@ -59,13 +52,6 @@ object BatchAI {
             } finally { model.close() }
         }
         if (nano != null) return BatchResult(nano, "Gemini en el dispositivo")
-        if (cloudAllowed && cloudConfigured()) {
-            val cloud = attempt(10000) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(PlayIntegrityAppCheckProviderFactory.getInstance())
-                Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel("gemini-3.5-flash-lite").generateContent(prompt(text)).text
-            }
-            if (cloud != null) return BatchResult(cloud, "Gemini en la nube")
-        }
         return BatchResult(local, "Procesamiento local")
     }
 }

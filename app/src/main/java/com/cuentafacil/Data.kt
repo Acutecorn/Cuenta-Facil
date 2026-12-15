@@ -4,31 +4,41 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 @Entity(tableName = "expenses")
-data class Expense(@PrimaryKey(autoGenerate = true) val id: Long = 0, val description: String, val cents: Long, val category: String, val timestamp: Long)
+data class Expense(@PrimaryKey(autoGenerate = true) val id: Long = 0, val description: String, val cents: Long, val category: String, val timestamp: Long, @ColumnInfo(defaultValue = "0") val paid: Boolean = false)
 
 @Dao
 interface ExpenseDao {
     @Query("SELECT * FROM expenses ORDER BY timestamp DESC, id DESC") fun observe(): Flow<List<Expense>>
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(expense: Expense)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertAll(expenses: List<Expense>)
+    @Query("UPDATE expenses SET paid = :paid WHERE id = :id") suspend fun setPaid(id: Long, paid: Boolean)
     @Update suspend fun update(expense: Expense)
     @Delete suspend fun delete(expense: Expense)
 }
-@Database(entities = [Expense::class], version = 1, exportSchema = true)
+@Database(entities = [Expense::class], version = 2, exportSchema = true)
 abstract class ExpenseDatabase : RoomDatabase() { abstract fun expenses(): ExpenseDao }
 
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE expenses ADD COLUMN paid INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
-    private val db = Room.databaseBuilder(app, ExpenseDatabase::class.java, "expenses.db").build()
+    private val db = Room.databaseBuilder(app, ExpenseDatabase::class.java, "expenses.db").addMigrations(MIGRATION_1_2).build()
     private val dao = db.expenses()
     val expenses = dao.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
     fun save(expense: Expense, result: (Boolean) -> Unit) = execute(result) { if (expense.id == 0L) dao.insert(expense) else dao.update(expense) }
     fun saveBatch(expenses: List<Expense>, result: (Boolean) -> Unit) = execute(result) { dao.insertAll(expenses) }
+    fun setPaid(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.setPaid(expense.id, !expense.paid) }
     fun delete(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.delete(expense) }
     fun restore(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.insert(expense) }
     private fun execute(result: (Boolean) -> Unit, action: suspend () -> Unit) {
