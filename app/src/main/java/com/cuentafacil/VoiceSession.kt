@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -25,6 +26,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 internal class VoiceSession(private val context: Context) {
     var active by mutableStateOf(false); private set
     var finishing by mutableStateOf(false); private set
+    var ready by mutableStateOf(false); private set
     var committed by mutableStateOf(""); private set
     var partial by mutableStateOf(""); private set
     var status by mutableStateOf(""); private set
@@ -36,10 +38,13 @@ internal class VoiceSession(private val context: Context) {
     private var retries = 0
     private var deadline = 0L
     private var stopping = false
+    private var useSegments = false
+    private var receivedSegments = false
 
     fun start(onResult: (String) -> Unit) {
         if(active || finishing) return
-        committed = ""; partial = ""; status = ""; retries = 0
+        committed = ""; partial = ""; status = ""; retries = 0; ready = false
+        useSegments = Build.VERSION.SDK_INT >= 33
         if(!SpeechRecognizer.isRecognitionAvailable(context)) {
             status = "No hay reconocimiento de voz disponible. Podés escribir el texto."; return
         }
@@ -61,6 +66,8 @@ internal class VoiceSession(private val context: Context) {
         if(!active || stopping) return
         if(android.os.SystemClock.elapsedRealtime() >= deadline) { complete(); return }
         closeRecognizer()
+        ready = false
+        receivedSegments = false
         val current = generation
         try {
             val r = SpeechRecognizer.createSpeechRecognizer(context)
@@ -68,25 +75,41 @@ internal class VoiceSession(private val context: Context) {
             status = "Preparando micrófono…"
             r.setRecognitionListener(object : RecognitionListener {
                 private fun valid() = current == generation && (active || finishing)
-                override fun onReadyForSpeech(params: Bundle?) { if(valid() && !stopping) status = "Escuchando… Hablá cuando quieras." }
-                override fun onBeginningOfSpeech() { if(valid() && !stopping) status = "Escuchando…" }
+                override fun onReadyForSpeech(params: Bundle?) { if(valid() && !stopping) { ready = true; status = "Escuchando… Hablá cuando quieras." } }
+                override fun onBeginningOfSpeech() { if(valid() && !stopping) { ready = true; status = "Escuchando…" } }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { if(valid() && !stopping) status = "Procesando voz…" }
+                override fun onEndOfSpeech() { if(valid() && !stopping) { ready = false; status = "Procesando voz… Esperá un momento." } }
                 override fun onPartialResults(results: Bundle?) {
                     if(valid()) partial = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 }
+                override fun onSegmentResults(segmentResults: Bundle) {
+                    if(!valid()) return
+                    receivedSegments = true
+                    append(segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
+                    retries = 0
+                    if(!stopping && ready) status = "Escuchando… Podés seguir hablando."
+                }
+                override fun onEndOfSegmentedSession() {
+                    if(!valid()) return
+                    append(partial)
+                    if(stopping) complete() else restart(0)
+                }
                 override fun onResults(results: Bundle?) {
                     if(!valid()) return
-                    append(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() } ?: partial)
+                    if(!receivedSegments) append(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() } ?: partial)
+                    else append(partial)
                     retries = 0
-                    if(stopping) complete() else restart(250)
+                    if(stopping) complete() else restart(0)
                 }
                 override fun onError(error: Int) {
                     if(!valid()) return
                     if(stopping) { append(partial); complete(); return }
+                    if(useSegments && (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)) {
+                        useSegments = false; append(partial); restart(100); return
+                    }
                     if(error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        append(partial); retries = 0; restart(350)
+                        append(partial); retries = 0; restart(0)
                     } else if(error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
                         append(partial)
                         if(++retries <= 2) restart(700) else fail()
@@ -99,15 +122,19 @@ internal class VoiceSession(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE,"es-AR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,2500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,5000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,12000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,9000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,15000L)
+                if(Build.VERSION.SDK_INT >= 33 && useSegments) {
+                    putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
+                }
             })
         } catch(_: Exception) { fail() }
     }
     private fun restart(delay: Long) {
         closeRecognizer()
-        status = "Podés seguir hablando…"
+        ready = false
+        status = "Reconectando micrófono… Esperá a que diga Escuchando."
         handler.postDelayed({ listen() },delay)
     }
     private fun fail() {
@@ -117,7 +144,7 @@ internal class VoiceSession(private val context: Context) {
     }
     fun finish() {
         if(!active || stopping) return
-        stopping = true; finishing = true; status = "Procesando voz…"
+        stopping = true; finishing = true; ready = false; status = "Procesando voz…"
         val r = recognizer
         if(r == null) { complete(); return }
         try { r.stopListening() } catch(_: Exception) { append(partial); complete(); return }
@@ -132,7 +159,7 @@ internal class VoiceSession(private val context: Context) {
     fun cancel() {
         handler.removeCallbacksAndMessages(null)
         closeRecognizer()
-        active = false; finishing = false; stopping = false; callback = null
+        active = false; finishing = false; stopping = false; ready = false; callback = null
         committed = ""; partial = ""; status = ""
     }
 }
@@ -168,7 +195,8 @@ internal fun VoiceControls(session: VoiceSession, start: () -> Unit, enabled: Bo
     if(session.active || session.finishing) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(session.status,style = MaterialTheme.typography.titleMedium)
+                Text(session.status,style = MaterialTheme.typography.titleMedium,color = if(session.ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                if(!session.ready && !session.finishing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(session.transcript.isNotBlank()) Text(session.transcript)
                 MotionButton(onClick = session::finish,enabled = !session.finishing,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("■ Terminar dictado") }
                 MotionTextButton(onClick = session::cancel,modifier = Modifier.fillMaxWidth()) { Text("Cancelar dictado") }
