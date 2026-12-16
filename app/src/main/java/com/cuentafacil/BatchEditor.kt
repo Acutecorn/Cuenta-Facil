@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +48,17 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     var processing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val removalNotice = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var geminiKey by remember { mutableStateOf(GeminiKey.load(context)) }
+    var localOnly by rememberSaveable { mutableStateOf(false) }
+    var showGeminiSettings by remember { mutableStateOf(false) }
+    val gemini = rememberGeminiRecorder()
+    val useGemini = geminiKey.isNotBlank() && !localOnly
+    fun receiveGemini(result: GeminiAudio.Result) {
+        rows = rows + result.drafts.map { d -> BatchRow(d.description, d.cents?.let { Money.edit(it) } ?: "", history.firstOrNull { it.description.trim().equals(d.description.trim(),true) }?.category ?: "Otros") }
+        lastTranscript = result.transcript
+        status = result.drafts.size.toString() + " productos · Gemini. Revisá los datos."
+    }
     fun process(text: String) {
         if (text.isBlank() || processing || busy) return
         processing = true
@@ -64,18 +76,26 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     }
     val focus = LocalFocusManager.current
     var started by rememberSaveable { mutableStateOf(false) }
-    val (voice, startVoice) = rememberVoiceSession(autoStart = autoStart && !started) { text ->
+    val (voice, startVoice) = rememberVoiceSession(autoStart = autoStart && !started && !useGemini) { text ->
         transcript = text
         process(text)
     }
+    // Auto-start is captured before the header's first composition.
+    var autoGemini by remember { mutableStateOf(autoStart && !started && useGemini) }
     LaunchedEffect(Unit) { started = true }
-    val enabled = !busy && !processing && !voice.active && !voice.finishing
+    val enabled = !busy && !processing && !voice.active && !voice.finishing && !gemini.recording && !gemini.processing
     val largeFont = LocalDensity.current.fontScale >= 1.3f
+    if(showGeminiSettings) GeminiSettings(onDismiss = { showGeminiSettings = false }, onSaved = { geminiKey = it; localOnly = false; showGeminiSettings = false })
     LazyColumn(modifier.imePadding().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "header") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
         Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
-        VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando")
+        if(useGemini) GeminiRecordingControls(gemini,geminiKey,enabled,autoGemini,::receiveGemini, onAutoStarted = { autoGemini = false }) { localOnly = true }
+        else {
+            VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando")
+            if(geminiKey.isNotBlank()) MotionTextButton(onClick = { localOnly = false },enabled = enabled) { Text("Usar Gemini") }
+        }
+        MotionTextButton(onClick = { showGeminiSettings = true },enabled = enabled) { Text("Configurar Gemini") }
         OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("O escribí una lista") }, modifier = Modifier.fillMaxWidth())
         MotionOutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
         if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -3,7 +3,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: ["main", "dev", "dev-2"]
+    branches: ["main", "dev", "dev-2", "gemini-test"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -59,7 +59,7 @@ jobs:
           if-no-files-found: error
 
       - name: Send APK to Telegram
-        if: success() && github.ref == 'refs/heads/dev-2'
+        if: success() && (github.ref == 'refs/heads/dev-2' || github.ref == 'refs/heads/gemini-test')
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
