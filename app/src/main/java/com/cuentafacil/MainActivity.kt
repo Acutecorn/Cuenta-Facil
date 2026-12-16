@@ -12,6 +12,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
@@ -171,27 +174,28 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         val key = date.toString()
         val open = expanded == key || expandAll
         item(key = "day-$key") {
-            Card(onClick = { expand(if (open) null else key) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Card(onClick = { expand(if (open) null else key) }, modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(220), placementSpec = tween(300), fadeOutSpec = tween(220)), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                 Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(when (date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE", locale)).replaceFirstChar { it.uppercase(locale) } }, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodySmall)
                         Text("Pendiente: ${Money.format(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.Medium)
                     }
-                    Text(if (open) "⌃" else "⌄", fontSize = 26.sp)
+                    val rotation by animateFloatAsState(if(open) 180f else 0f, animationSpec = tween(300), label = "dayArrow")
+                    Text("⌄", modifier = Modifier.rotate(rotation), fontSize = 26.sp)
                 }
             }
         }
         if (open) {
-            if (entries.isEmpty()) item(key = "empty-$key") { Text("No hay gastos registrados para este día.", modifier = Modifier.padding(12.dp)) }
-            items(entries, key = { it.id }) { ExpenseRow(it, edit, actions) }
+            if (entries.isEmpty()) item(key = "empty-$key") { Text("No hay gastos registrados para este día.", modifier = Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(220)).padding(12.dp)) }
+            items(entries, key = { it.id }) { ExpenseRow(it, edit, actions, Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(250))) }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun ExpenseRow(e: Expense, edit: (Expense) -> Unit, actions: (Expense) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { edit(e) }, onLongClick = { actions(e) }, onLongClickLabel = "Opciones del gasto"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+@Composable private fun ExpenseRow(e: Expense, edit: (Expense) -> Unit, actions: (Expense) -> Unit, modifier: Modifier = Modifier) {
+    Card(modifier = modifier.fillMaxWidth().combinedClickable(onClick = { edit(e) }, onLongClick = { actions(e) }, onLongClickLabel = "Opciones del gasto"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(e.description, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textDecoration = if (e.paid) TextDecoration.LineThrough else TextDecoration.None)
@@ -212,7 +216,7 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         item { OutlinedTextField(search, { search = it }, label = { Text("Buscar gasto") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { AddButton(add) }
         if (filtered.isEmpty()) item { Text("No hay gastos para mostrar.") }
-        if (search.isNotBlank()) items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions) }
+        if (search.isNotBlank()) items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions, Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(250))) }
         else dailyExpenses(filtered, expanded, expand, edit, actions)
     }
 }

@@ -32,7 +32,7 @@ internal fun BackupScreen(modifier: Modifier, vm: ExpenseViewModel, state: Backu
         if(uri != null) vm.discoverBackups(uri, ::discovered)
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) vm.configureBackup(uri) { ok -> message(if(ok) "Carpeta seleccionada. Revisá el estado de la copia." else "No se pudo acceder a la carpeta") }
+        if (uri != null) vm.configureBackup(uri) { ok, copies -> if(!ok) message("No se pudo acceder a la carpeta") else if(copies.any { it.expenses.isNotEmpty() }) discovered(copies) else message("Carpeta seleccionada. La copia automática se hará al guardar gastos.") }
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) vm.exportBackup(uri) { ok -> message(if(ok) "Copia guardada y verificada" else "No se pudo guardar la copia") }
@@ -76,7 +76,8 @@ internal fun BackupScreen(modifier: Modifier, vm: ExpenseViewModel, state: Backu
                     OutlinedButton(onClick = { found = null; preview = p },modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 6.dp)) {
                             Text(DateFormat.getDateTimeInstance().format(Date(p.createdAt)),fontWeight = FontWeight.Bold)
-                            Text("${p.expenses.size} gastos · Pendiente: ${Money.format(p.expenses.filterNot { it.paid }.sumOf { it.cents })}")
+                            Text(if(p.expenses.isEmpty()) "Copia vacía · Sin gastos" else "${p.expenses.size} gastos · Pendiente: ${Money.format(p.expenses.filterNot { it.paid }.sumOf { it.cents })}")
+                            if(p.expenses.isNotEmpty()) Text("Total registrado: ${Money.format(p.expenses.sumOf { it.cents })}")
                         }
                     }
                 }
@@ -88,7 +89,8 @@ internal fun BackupScreen(modifier: Modifier, vm: ExpenseViewModel, state: Backu
         AlertDialog(onDismissRequest = { if(!busy) preview = null },title = { Text("¿Restaurar copia?") },text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(DateFormat.getDateTimeInstance().format(Date(p.createdAt)))
-                Text("La copia contiene ${p.expenses.size} gastos.")
+                Text(if(p.expenses.isEmpty()) "Esta copia está vacía. No contiene gastos." else "La copia contiene ${p.expenses.size} gastos.")
+                if(p.expenses.isEmpty() && count > 0) Text("Restaurarla eliminará todos los gastos actuales.",color = MaterialTheme.colorScheme.error)
                 Text("Pendiente: ${Money.format(p.expenses.filterNot { it.paid }.sumOf { it.cents })}")
                 Text("Pagado: ${Money.format(p.expenses.filter { it.paid }.sumOf { it.cents })}")
                 Text("Esto reemplaza los datos actuales. No se combinan las listas.")

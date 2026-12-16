@@ -47,15 +47,23 @@ class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshBackup() { _backupState.value = readBackupState() }
     private suspend fun autoBackup() {
         if (!storage.automatic) return
-        try { val rows = dao.snapshot(); withContext(Dispatchers.IO) { storage.snapshot(rows); storage.record(true) } }
+        try { val rows = dao.snapshot(); if (rows.isNotEmpty()) withContext(Dispatchers.IO) { storage.snapshot(rows); storage.record(true) } }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { storage.record(false) }
         refreshBackup()
     }
-    internal fun configureBackup(uri: Uri, result: (Boolean) -> Unit) = execute(result, backup = false) {
-        withContext(Dispatchers.IO) { storage.configure(uri) }
-        autoBackup()
-        refreshBackup()
+    internal fun configureBackup(uri: Uri, result: (Boolean, List<BackupPreview>) -> Unit) {
+        var copies = emptyList<BackupPreview>()
+        execute({ ok -> result(ok,copies) }, backup = false) {
+            val rows = dao.snapshot()
+            copies = withContext(Dispatchers.IO) {
+                val existing = storage.discover(uri)
+                storage.configure(uri)
+                existing
+            }
+            if (rows.isNotEmpty()) autoBackup()
+            refreshBackup()
+        }
     }
     internal fun toggleBackup(enabled: Boolean, result: (Boolean) -> Unit) = execute(result, backup = false) {
         storage.setAutomatic(enabled)

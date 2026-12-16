@@ -92,7 +92,7 @@ internal class BackupStorage(private val context: Context) {
             } ?: error("No se pudo leer la carpeta")
         }
         scan(rootId,0)
-        return candidates.sortedByDescending { it.createdAt }
+        return candidates.sortedWith(compareByDescending<BackupPreview> { it.expenses.isNotEmpty() }.thenByDescending { it.createdAt })
     }
     fun write(uri: Uri, rows: List<Expense>) {
         val bytes = BackupCodec.encode(rows)

@@ -7,6 +7,11 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import java.util.UUID
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,10 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private data class BatchRow(val name: String, val amount: String, val category: String)
+private data class BatchRow(val name: String, val amount: String, val category: String, val id: String = UUID.randomUUID().toString())
 private val rowSaver = listSaver<List<BatchRow>, String>(
-    save = { rows -> rows.flatMap { listOf(it.name, it.amount, it.category) } },
-    restore = { values -> values.chunked(3).map { BatchRow(it[0], it[1], it[2]) } }
+    save = { rows -> rows.flatMap { listOf(it.name, it.amount, it.category,it.id) } },
+    restore = { values -> values.chunked(4).map { BatchRow(it[0], it[1], it[2],it[3]) } }
 )
 private val batchCategories = listOf("Comida", "Transporte", "Salud", "Servicios", "Hogar", "Otros")
 
@@ -41,6 +46,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     var showTranscript by rememberSaveable { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val removalNotice = remember { SnackbarHostState() }
     fun process(text: String) {
         if (text.isBlank() || processing || busy) return
         processing = true
@@ -65,7 +71,8 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     LaunchedEffect(Unit) { started = true }
     val enabled = !busy && !processing && !voice.active && !voice.finishing
     val largeFont = LocalDensity.current.fontScale >= 1.3f
-    Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier.imePadding().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "header") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
         Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
         VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando")
@@ -77,9 +84,10 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
             TextButton(onClick = { showTranscript = !showTranscript }) { Text(if(showTranscript) "Ocultar texto reconocido" else "Ver texto reconocido") }
             if(showTranscript) Text(lastTranscript)
         }
-        rows.forEachIndexed { index, row ->
-            fun edit(value: BatchRow) { rows = rows.mapIndexed { i, old -> if (i == index) value else old } }
-            Card(Modifier.fillMaxWidth()) {
+        } }
+        items(rows, key = { it.id }) { row ->
+            fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
+            Card(Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(250)).fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(row.name, { edit(row.copy(name = it.take(120))) }, enabled = enabled, label = { Text("Producto") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
@@ -88,15 +96,18 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                             group.forEach { c -> FilterChip(selected = row.category == c, onClick = { edit(row.copy(category = c)) }, enabled = enabled, label = { Text(c) }, modifier = Modifier.weight(1f)) }
                         }
                     }
-                    TextButton(onClick = { rows = rows.filterIndexed { i, _ -> i != index } }, enabled = enabled) { Text("Quitar producto") }
+                    TextButton(onClick = { val index = rows.indexOfFirst { it.id == row.id }; if(index >= 0) { val entry = rows[index]; rows = rows.filterNot { it.id == row.id }; removalNotice.currentSnackbarData?.dismiss(); scope.launch { removalNotice.showSnackbar("Producto quitado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) .let { result -> if(result == SnackbarResult.ActionPerformed && rows.none { it.id == entry.id }) rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) } } } } }, enabled = enabled) { Text("Quitar producto",color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
+        item(key = "footer") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SnackbarHost(removalNotice)
         OutlinedButton(onClick = { rows = rows + BatchRow("", "", "Otros") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Agregar producto") }
         Text("Total: ${Money.format(rows.sumOf { Money.parse(it.amount) ?: 0L })}", style = MaterialTheme.typography.headlineSmall)
         Button(onClick = {
             val now = System.currentTimeMillis()
             onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = now) })
         }, enabled = enabled && rows.isNotEmpty() && rows.all { it.name.isNotBlank() && Money.parse(it.amount) != null }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("Guardar ${rows.size} gastos", fontSize = 18.sp, textAlign = TextAlign.Center) }
+        } }
     }
 }
