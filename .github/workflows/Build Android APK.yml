@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: ["main", "dev"]
+    branches: ["main", "dev", "dev-2"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
