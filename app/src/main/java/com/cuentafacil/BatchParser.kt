@@ -93,15 +93,25 @@ object BatchParser {
     internal fun normalizeSpeech(s: String): String {
         var text = s.replace(Regex("[\\u00A0\\u202F\\u2007\\u2009]")," ")
             .replace(Regex("[\"“”]")," ")
-        // Treat joined number words as numbers, not product names.
-        val numberWords = (units.keys + tens.keys + hundreds.keys).sortedByDescending { it.length }.joinToString("|")
-        text = text.replace(Regex("\\b($numberWords)mil\\b",RegexOption.IGNORE_CASE),"$1 mil")
-        // Recognizers can emit 12,000, 12 . 000, or a new segment such as 12. 000.
-        // Require exactly three digits per group; decimal fractions of one or two digits remain intact.
+        val numberWords = (units.keys + tens.keys + hundreds.keys).sortedByDescending { it.length }
+        text = Regex("\\p{L}+").replace(text) { m ->
+            val key = fold(m.value)
+            if(key.endsWith("mil") && key.removeSuffix("mil") in numberWords) key.removeSuffix("mil")+" mil"
+            else if(key in numberWords && key != m.value.lowercase(Locale.ROOT)) key
+            else m.value
+        }
+        val words = numberWords.joinToString("|")
+        // Recover punctuation or pauses inserted between the coefficient and mil.
+        text = text.replace(Regex("\\b($words|\\d{1,3})[\\s.,;:!?]+mil\\b",RegexOption.IGNORE_CASE),"$1 mil")
+        text = text.replace(Regex("\\b(\\d{1,3})mil\\b",RegexOption.IGNORE_CASE),"$1 mil")
+        val digitWords = units.filterValues { it in 1..9 }.keys.joinToString("|")
+        text = text.replace(Regex("\\b(?:veinti\\s+|veinte\\s+y\\s+)($digitWords)\\b",RegexOption.IGNORE_CASE)) { m ->
+            val n = 20 + units.getValue(fold(m.groupValues[1]))
+            units.entries.first { it.value == n }.key
+        }
         val grouped = Regex("(?<![\\d.,])([1-9]\\d{0,2})(?:[\\s.,]+\\d{3})+(?![\\d])")
         text = grouped.replace(text) { match ->
             val value = match.value
-            // Do not merge arbitrary whitespace-separated nonzero quantities/prices.
             val groups = value.split(Regex("[\\s.,]+"))
             val hasPunctuation = value.any { it == '.' || it == ',' }
             if(hasPunctuation || groups.drop(1).all { it == "000" }) groups.joinToString("") else value

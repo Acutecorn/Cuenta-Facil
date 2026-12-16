@@ -70,4 +70,19 @@ class BatchParserTest {
         for ((phrase,value) in listOf("cien mangos" to 100L,"quinientos sopes" to 500L,"cinco gambas" to 500L,"media luca" to 500L,"una luca y media" to 1500L,"dos lucas quinientos" to 2500L,"cinco luquitas" to 5000L,"medio palo" to 500000L,"un palo y medio" to 1500000L,"dos palitos" to 2000000L))
             assertEquals(phrase,VoiceDraft("compra",value*100),VoiceExpense.parse("compra $phrase"))
     }
+    @Test fun generalThousandsRecognition() {
+        val spoken = mapOf(10 to "diez",11 to "once",12 to "doce",13 to "trece",14 to "catorce",15 to "quince",16 to "dieciséis",17 to "diecisiete",18 to "dieciocho",19 to "diecinueve",20 to "veinte",21 to "veintiún",22 to "veintidós",23 to "veintitrés",24 to "veinticuatro",25 to "veinticinco",26 to "veintiséis",27 to "veintisiete",28 to "veintiocho",29 to "veintinueve",30 to "treinta",35 to "treinta y cinco",40 to "cuarenta",50 to "cincuenta",60 to "sesenta",70 to "setenta",80 to "ochenta",90 to "noventa",99 to "noventa y nueve",100 to "cien",150 to "ciento cincuenta",200 to "doscientos",999 to "novecientos noventa y nueve")
+        for ((n,word) in spoken) {
+            val expected = VoiceDraft("6 cervezas",n*100000L)
+            val variants = listOf("$word mil","$word. mil",word+"mil","$n mil",n.toString()+"mil","$n.000","$n,000","$n 000","$n. 000","$n\n000",n.toString()+"000")
+            for (variant in variants) for (suffix in listOf(""," pesos")) {
+                assertEquals(variant+suffix,listOf(expected),BatchParser.parse("6 cervezas $variant$suffix"))
+            }
+        }
+        assertEquals(VoiceDraft("carne",2500000L),VoiceExpense.parse("carne veinti cinco mil"))
+        assertEquals(VoiceDraft("carne",2500000L),VoiceExpense.parse("carne veinte y cinco mil"))
+        assertEquals(VoiceDraft("carne",2550000L),VoiceExpense.parse("carne veinticinco mil quinientos"))
+        assertEquals(VoiceDraft("carne",3050000L),VoiceExpense.parse("carne 30 mil 500"))
+        assertEquals(VoiceDraft("pan",125050L),VoiceExpense.parse("pan 1.250,50"))
+    }
 }
