@@ -65,37 +65,20 @@ private fun Expense.localDate() = Instant.ofEpochMilli(timestamp).atZone(ZoneId.
 private fun Expense.dateText() = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm", locale))
 
 class MainActivity : ComponentActivity() {
-    private var pendingText by mutableStateOf<String?>(null)
-    private fun receiveShare(incoming: Intent?) {
-        if(incoming?.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
-        val text = runCatching { incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
-        if(!text.isNullOrBlank() && text.length <= ListImport.MAX_TEXT) pendingText = text
-        else android.widget.Toast.makeText(this,"No se recibió una lista de texto válida.",android.widget.Toast.LENGTH_LONG).show()
-    }
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        receiveShare(intent)
-    }
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString("pendingListText",pendingText)
-        super.onSaveInstanceState(outState)
-    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if(savedInstanceState == null) receiveShare(intent) else pendingText = savedInstanceState.getString("pendingListText")
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF99D5B8), onPrimary = Color(0xFF103B2A), primaryContainer = Color(0xFF214D3B), onPrimaryContainer = Color(0xFFD7F5E3), secondaryContainer = Color(0xFF294C3C), onSecondaryContainer = Color(0xFFD7F5E3), secondary = Color(0xFFB5CCBF), onSecondary = Color(0xFF20382C), background = Color(0xFF111814), surface = Color(0xFF111814), onSurface = Color(0xFFE2EBE4), onBackground = Color(0xFFE2EBE4), surfaceContainer = Color(0xFF202A24), surfaceContainerHigh = Color(0xFF29352D), outline = Color(0xFF85988B)) else lightColorScheme(primary = Color(0xFF24694F), background = Color(0xFFF6F7F9), surface = Color(0xFFF6F7F9), primaryContainer = Color(0xFFD5EBDD))) {
-                ExpenseApp(sharedText = pendingText, clearShare = { pendingText = null })
+                ExpenseApp()
             }
         }
     }
 }
 
 @Composable
-private fun ExpenseApp(vm: ExpenseViewModel = viewModel(), sharedText: String? = null, clearShare: () -> Unit = {}) {
+private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val backupState by vm.backupState.collectAsStateWithLifecycle()
@@ -103,14 +86,12 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel(), sharedText: String? =
     var historyDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
     var tab by rememberSaveable { mutableStateOf("Inicio") }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var importText by rememberSaveable { mutableStateOf<String?>(null) }
-    var batchSession by rememberSaveable { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<Expense?>(null) }
     var selected by remember { mutableStateOf<Expense?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun message(text: String) { scope.launch { snackbar.showSnackbar(text) } }
-    BackHandler(editingId != null || tab != "Inicio") { if (!busy) { if (editingId != null) { editingId = null; importText = null } else tab = "Inicio" } }
+    BackHandler(editingId != null || tab != "Inicio") { if (!busy) { if (editingId != null) editingId = null else tab = "Inicio" } }
     Scaffold(
         bottomBar = {
             if (editingId == null) NavigationBar {
@@ -127,7 +108,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel(), sharedText: String? =
         val modifier = Modifier.fillMaxSize()
         val id = editingId
         if (id == -1L) {
-            key(batchSession) { BatchEditor(modifier, expenses, busy, autoStart = importText == null, initialImport = importText, onCancel = { editingId = null; importText = null }, onSave = { list -> vm.saveBatch(list) { ok -> if (ok) { editingId = null; importText = null; message("Gastos guardados") } else message("No se pudieron guardar los gastos") } }) }
+            BatchEditor(modifier, expenses, busy, autoStart = true, onCancel = { editingId = null }, onSave = { list -> vm.saveBatch(list) { ok -> if (ok) { editingId = null; message("Gastos guardados") } else message("No se pudieron guardar los gastos") } })
         } else if (id != null) {
             val expense = expenses.find { it.id == id }
             if (id == 0L || expense != null) key(id) {
@@ -135,21 +116,12 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel(), sharedText: String? =
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
             "Respaldo" -> BackupScreen(modifier, vm, backupState, busy, expenses.size, { tab = "Inicio" }, ::message)
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { importText = null; batchSession++; editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" }, { importText = ""; batchSession++; editingId = -1L })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" })
             "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it })
             else -> Summary(modifier, expenses)
         }
             }
         }
-    }
-    sharedText?.let { incoming ->
-        if(!busy) AlertDialog(onDismissRequest = clearShare, title = { Text("Importar lista de compras") },
-            text = { Text(if(ListImport.isLinkOnly(incoming)) "Se recibió un enlace, no una lista. Copiá el texto de Gemini y usá Importar lista." else if(editingId != null) "Se recibió una lista. Si continuás se reemplazará la edición actual sin guardar." else "Revisá los productos y precios antes de guardarlos.") },
-            confirmButton = { MotionTextButton(onClick = {
-                if(!ListImport.isLinkOnly(incoming)) { selected = null; deleting = null; importText = incoming; batchSession++; editingId = -1L }
-                clearShare()
-            }) { Text(if(ListImport.isLinkOnly(incoming)) "Entendido" else "Abrir lista") } },
-            dismissButton = { MotionTextButton(onClick = clearShare) { Text("Cancelar") } })
     }
     selected?.let { e ->
         AlertDialog(
@@ -182,7 +154,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel(), sharedText: String? =
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { MotionButton(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit, importList: () -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit) {
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     val pending = expenses.filterNot { it.paid }.sumOf { it.cents }
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
@@ -205,7 +177,6 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel(), sharedText: String? =
         }
         item { AddButton(add) }
         item { MotionOutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras", fontSize = 18.sp, textAlign = TextAlign.Center) } }
-        item { MotionOutlinedButton(onClick = importList, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Importar lista", fontSize = 18.sp, textAlign = TextAlign.Center) } }
         item { Text("Gastos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         dailyExpenses(expenses, expanded, expand, edit, actions, includeToday = true)
     }
