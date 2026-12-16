@@ -66,6 +66,18 @@ class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
         val rows = dao.snapshot()
         withContext(Dispatchers.IO) { storage.write(uri,rows) }
     }
+    internal fun discoverBackups(uri: Uri?, result: (List<BackupPreview>?) -> Unit) {
+        if (_busy.value) return
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                val tree = uri ?: storage.folder ?: error("Sin carpeta")
+                result(withContext(Dispatchers.IO) { storage.discover(tree) })
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { result(null) }
+            finally { _busy.value = false }
+        }
+    }
     internal fun inspectBackup(uri: Uri, result: (BackupPreview?) -> Unit) {
         if (_busy.value) return
         _busy.value = true

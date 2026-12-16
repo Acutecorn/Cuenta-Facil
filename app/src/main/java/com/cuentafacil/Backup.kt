@@ -71,6 +71,29 @@ internal class BackupStorage(private val context: Context) {
         } ?: error("No se pudo abrir el archivo")
         return BackupCodec.decode(bytes)
     }
+    // Read-only discovery: never create, overwrite or prune a backup while looking for recovery data.
+    fun discover(tree: Uri): List<BackupPreview> {
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val candidates = mutableListOf<BackupPreview>()
+        fun scan(id: String, depth: Int) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,id)
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+            resolver.query(children,columns,null,null,null)?.use { cursor ->
+                while(cursor.moveToNext()) {
+                    val child = cursor.getString(0)
+                    val name = cursor.getString(1).orEmpty()
+                    val mime = cursor.getString(2)
+                    if(mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if(depth == 0 && name.replace("é","e").equals("Cuenta Facil",ignoreCase = true)) scan(child,1)
+                    } else if(name.endsWith(".json",ignoreCase = true) && (name.startsWith("cuenta-facil",ignoreCase = true) || name.startsWith("respaldo",ignoreCase = true))) {
+                        runCatching { read(DocumentsContract.buildDocumentUriUsingTree(tree,child)) }.getOrNull()?.let { candidates.add(it) }
+                    }
+                }
+            } ?: error("No se pudo leer la carpeta")
+        }
+        scan(rootId,0)
+        return candidates.sortedByDescending { it.createdAt }
+    }
     fun write(uri: Uri, rows: List<Expense>) {
         val bytes = BackupCodec.encode(rows)
         resolver.openOutputStream(uri,"wt")?.use { it.write(bytes); it.flush() } ?: error("No se pudo escribir")

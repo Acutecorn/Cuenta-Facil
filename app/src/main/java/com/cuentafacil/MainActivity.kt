@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +51,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF99D5B8)) else lightColorScheme(primary = Color(0xFF24694F), background = Color(0xFFF6F7F9), surface = Color(0xFFF6F7F9), primaryContainer = Color(0xFFD5EBDD))) {
+            MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF99D5B8), onPrimary = Color(0xFF103B2A), primaryContainer = Color(0xFF214D3B), onPrimaryContainer = Color(0xFFD7F5E3), secondaryContainer = Color(0xFF294C3C), onSecondaryContainer = Color(0xFFD7F5E3), secondary = Color(0xFFB5CCBF), onSecondary = Color(0xFF20382C), background = Color(0xFF111814), surface = Color(0xFF111814), onSurface = Color(0xFFE2EBE4), onBackground = Color(0xFFE2EBE4), surfaceContainer = Color(0xFF202A24), surfaceContainerHigh = Color(0xFF29352D), outline = Color(0xFF85988B)) else lightColorScheme(primary = Color(0xFF24694F), background = Color(0xFFF6F7F9), surface = Color(0xFFF6F7F9), primaryContainer = Color(0xFFD5EBDD))) {
                 ExpenseApp()
             }
         }
@@ -131,19 +133,23 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 }
 
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
-@Composable private fun AddButton(onClick: () -> Unit) { Button(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋  Agregar gasto", fontSize = 20.sp) } }
+@Composable private fun AddButton(onClick: () -> Unit) { Button(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
 
 @Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit) {
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
     val pending = expenses.filterNot { it.paid }.sumOf { it.cents }
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
-        item { Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; TextButton(onClick = backup) { Text("Respaldo") } } }
-        if (backupState.failed || !backupState.configured) item { OutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "⚠ Revisar copia de seguridad" else "Protegé tus datos · Configurar respaldo") } }
+        item {
+            if (largeFont) Column { Heading("Mis gastos"); TextButton(onClick = backup, modifier = Modifier.align(Alignment.End)) { Text("Respaldo") } }
+            else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; TextButton(onClick = backup) { Text("Respaldo") } }
+        }
+        if (backupState.failed || !backupState.configured) item { OutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "Revisar respaldo" else if(expenses.isEmpty()) "Recuperar datos / Respaldo" else "Configurar respaldo", textAlign = TextAlign.Center) } }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Total pendiente de pago", fontSize = 17.sp)
-                    Text(Money.format(pending), fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Pendiente de pago", fontSize = 17.sp)
+                    Text(Money.format(pending), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     HorizontalDivider()
                     Text("Pagado: ${Money.format(paid)}", fontSize = 17.sp)
                     Text("Total registrado: ${Money.format(pending + paid)}", fontSize = 16.sp)
@@ -151,7 +157,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             }
         }
         item { AddButton(add) }
-        item { OutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar lista de compras", fontSize = 19.sp) } }
+        item { OutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras", fontSize = 18.sp, textAlign = TextAlign.Center) } }
         item { Text("Gastos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         dailyExpenses(expenses, expanded, expand, edit, actions, includeToday = true)
     }
@@ -255,7 +261,7 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         categories.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c, fontSize = 16.sp) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) } } }
         val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         OutlinedButton(onClick = { showDate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
-        Button(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 20.sp) }
+        Button(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) }
         if (expense != null) OutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Eliminar gasto", color = MaterialTheme.colorScheme.error) }
     }
     if (showDate) {
