@@ -208,17 +208,18 @@ private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, 
             colors = CardDefaults.cardColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
             border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
         ) {
-            Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(when (date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE", locale)).replaceFirstChar { it.uppercase(locale) } }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodyMedium)
-                    Text("Pendiente: ${animatedMoney(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.SemiBold)
-                }
-                Surface(shape = RoundedCornerShape(10.dp), color = colors.surface.copy(alpha = 0.55f)) {
-                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                        Text("⌄", modifier = Modifier.rotate(rotation), fontSize = 26.sp, color = colors.onSurface)
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(when (date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE", locale)).replaceFirstChar { it.uppercase(locale) } }, modifier = Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    // Draw a real chevron rather than scaling a font glyph with system text size.
+                    Canvas(Modifier.size(24.dp).rotate(rotation)) {
+                        val stroke = 2.4.dp.toPx()
+                        drawLine(colors.onPrimaryContainer, Offset(size.width * 0.23f, size.height * 0.38f), Offset(size.width * 0.5f, size.height * 0.65f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(colors.onPrimaryContainer, Offset(size.width * 0.5f, size.height * 0.65f), Offset(size.width * 0.77f, size.height * 0.38f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 }
+                Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodyMedium)
+                Text("Pendiente: ${animatedMoney(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.SemiBold)
             }
         }
         AnimatedVisibility(

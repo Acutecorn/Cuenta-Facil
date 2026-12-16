@@ -11,8 +11,8 @@ android {
         applicationId = "com.cuentafacil"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.5.10"
+        versionCode = 19
+        versionName = "0.5.11"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
