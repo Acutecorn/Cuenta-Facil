@@ -77,14 +77,36 @@ object BatchParser {
         }
         return Amount(cents,i).takeIf { cents in 1..999999999999L }
     }
-    private fun name(s: String) = s.trim().trim(',', ';', '.', ':', '!', '?').trim().replace(lead,"").trim()
+    // Narrow, observed speech-recognition mistakes; never guess an unrelated product.
+    private val productAliases = listOf(
+        Regex("\\bvil[aá]n\\s+ves\\b",RegexOption.IGNORE_CASE) to "milanesa",
+        Regex("\\bmilanese\\b",RegexOption.IGNORE_CASE) to "milanesa",
+        Regex("\\bwow\\b",RegexOption.IGNORE_CASE) to "huevo"
+    )
+    private fun normalizeSpeech(s: String): String {
+        var text = s.replace(Regex("[\\u00A0\\u202F]")," ")
+            .replace(Regex("[\"“”]")," ")
+        // Speech engines sometimes split a thousands group across recognition segments.
+        text = text.replace(Regex("(?<![\\d.,])([1-9]\\d{0,2})\\s+(000)(?![\\d.,])"),"$1$2")
+        return text.trim()
+    }
+    private fun name(s: String): String {
+        var text = s.trim().trim(',', ';', '.', ':', '!', '?').trim().replace(lead,"").trim()
+        if (fold(text) in setOf("y","tambien","despues","compre","anota")) return ""
+        for ((pattern,replacement) in productAliases) text = text.replace(pattern,replacement)
+        text = text.replace(Regex("\\bhuevos?\\s+media\\s+docena\\b",RegexOption.IGNORE_CASE),"6 huevos")
+            .replace(Regex("\\bmedia\\s+docena\\s+(?:de\\s+)?huevos?\\b",RegexOption.IGNORE_CASE),"6 huevos")
+            .replace(Regex("\\bmilanesas?\\s+medio\\s+kilo\\b",RegexOption.IGNORE_CASE),"Medio kilo de milanesa")
+            .replace(Regex("\\bmedio\\s+kilo\\s+(?:de\\s+)?milanesas?\\b",RegexOption.IGNORE_CASE),"Medio kilo de milanesa")
+        return text.replace(Regex("\\s+")," ").trim()
+    }
     private fun quantity(s: String): Long? {
         val ts = tokens(s)
         val q = whole(ts,0) ?: return null
         return q.first.takeIf { it in 1..10000 && q.second < ts.size }
     }
     fun parse(text: String): List<VoiceDraft> {
-        val raw = text.trim()
+        val raw = normalizeSpeech(text)
         if (raw.isBlank()) return emptyList()
         val ts = tokens(raw)
         val result = mutableListOf<VoiceDraft>()
@@ -98,12 +120,13 @@ object BatchParser {
             val before = raw.substring(cursor,t.start)
             val chunks = before.split(Regex("[;\\n]+|,(?![0-9])")).map { it.trim() }.filter { it.isNotBlank() }
             val last = chunks.lastOrNull() ?: before
+            // Leading quantity remains part of the product, including after a list conjunction.
             var desc = name(last.replace(connector,""))
             val end = ts[a.next-1].end
             // Numbers at the start of a product (e.g. "dos paquetes") are not prices.
             val explicit = connector.containsMatchIn(before) || t.raw == "$" || ts.getOrNull(a.next-1)?.key in setOf("pesos","peso","ars","luca","lucas")
             if (desc.isBlank() && !amountLead.matches(last.trim()) && !priceFirst.containsMatchIn(raw.substring(end))) { i = a.next; continue }
-            if (!explicit && desc.isNotBlank() && a.next < ts.size && ts[a.next].key in setOf("kilo","kilos","gramos","litro","litros","paquete","paquetes","unidad","unidades","botella","botellas")) { i = a.next; continue }
+            if (!explicit && desc.isNotBlank() && a.next < ts.size && ts[a.next].key in setOf("kilo","kilos","gramos","litro","litros","paquete","paquetes","unidad","unidades","botella","botellas","docena","docenas","kg","g","ml","medio","media")) { i = a.next; continue }
             var finalEnd = end
             var value = a.cents
             // Explicit price-first wording: "gasté 5000 en nafta".
