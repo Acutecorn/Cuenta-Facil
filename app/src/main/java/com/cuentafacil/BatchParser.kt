@@ -10,6 +10,8 @@ object BatchParser {
     private val tens = listOf("treinta","cuarenta","cincuenta","sesenta","setenta","ochenta","noventa").withIndex().associate { it.value to (it.index+3)*10 }
     private val hundreds = mapOf("cien" to 100,"ciento" to 100,"doscientos" to 200,"trescientos" to 300,"cuatrocientos" to 400,"quinientos" to 500,"seiscientos" to 600,"setecientos" to 700,"ochocientos" to 800,"novecientos" to 900)
     private val scale = mapOf("mil" to 1000L,"luca" to 1000L,"lucas" to 1000L,"millon" to 1000000L,"millones" to 1000000L)
+    private val currencyWords = setOf("peso","pesos","ars","sope","sopes","mango","mangos")
+    private val moneyScales = mapOf("luca" to 1000L,"lucas" to 1000L,"luquita" to 1000L,"luquitas" to 1000L,"gamba" to 100L,"gambas" to 100L,"palo" to 1000000L,"palos" to 1000000L,"palito" to 1000000L,"palitos" to 1000000L)
     private val tokenPattern = Regex("[0-9]+(?:[.,][0-9]+)*|\\p{L}+|[$,;.!?\\n:]")
     private val lead = Regex("^(?:(?:compr[eé]|pagu[eé]|gast[eé]|anot[aá]|tambi[eé]n|despu[eé]s|y|en|de)\\s+)+", RegexOption.IGNORE_CASE)
     private val connector = Regex("\\s+(?:por|a|cost[oó]|me sali[oó]|me cost[oó]|sale|costaron|salieron|a raz[oó]n de)\\s*$", RegexOption.IGNORE_CASE)
@@ -19,7 +21,7 @@ object BatchParser {
     private val amountLead = Regex("^(?:(?:y|tambi[eé]n|despu[eé]s)\\s+)*(?:pagu[eé]|gast[eé])\\s*$", RegexOption.IGNORE_CASE)
     private val priceFirst = Regex("^\\s+(?:de|en)\\s+", RegexOption.IGNORE_CASE)
     private data class Token(val raw: String, val start: Int, val end: Int) { val key get() = fold(raw) }
-    private data class Amount(val cents: Long, val next: Int)
+    private data class Amount(val cents: Long, val next: Int, val marked: Boolean = false)
     private fun tokens(s: String) = tokenPattern.findAll(s).map { Token(it.value,it.range.first,it.range.last+1) }.toList()
     private fun small(ts: List<Token>, start: Int): Pair<Long,Int>? {
         var i = start
@@ -42,11 +44,12 @@ object BatchParser {
         while (i < ts.size) {
             val part = small(ts,i)
             val after = part?.second ?: i
-            val sc = scale[ts.getOrNull(after)?.key]
+            val sc = scale[ts.getOrNull(after)?.key] ?: moneyScales[ts.getOrNull(after)?.key]?.takeIf { part != null }
             if (sc != null && sc < previousScale) {
                 total += (part?.first ?: 1L)*sc
                 if (total > 9999999999L) return null
                 previousScale = sc; i = after+1
+                if (ts.getOrNull(i)?.key == "y" && ts.getOrNull(i+1)?.key in setOf("medio","media")) { total += sc/2; i += 2; break }
             } else {
                 if (part != null) { total += part.first; i = after }
                 break
@@ -59,12 +62,16 @@ object BatchParser {
         if (ts.getOrNull(i)?.raw == "$") i++
         val first = ts.getOrNull(i) ?: return null
         val numeric = Money.parse(first.raw)
-        val w = whole(ts,i)
+        val halfScale = moneyScales[ts.getOrNull(i+1)?.key]?.takeIf { first.key in setOf("medio","media") }
+        val w = if (halfScale != null) (halfScale/2) to (i+2) else whole(ts,i)
         var cents: Long
         if (w != null && (numeric == null || w.second > i+1)) { cents = w.first*100; i = w.second }
         else if (numeric != null) { cents = numeric; i++ }
         else return null
-        if (ts.getOrNull(i)?.key in setOf("peso","pesos","ars")) i++
+        // A literal currency suffix is decisive. Slang is accepted only in a price context.
+        var marked = ts.getOrNull(start)?.raw == "$" || (start until i).any { ts[it].key in moneyScales }
+        if (ts.getOrNull(i)?.key in currencyWords) { marked = true; i++ }
+        if (ts.getOrNull(i)?.key in setOf("verde","verdes","dolar","dolares","usd","euro","euros")) return null
         // Only interpret a following number as cents when explicitly indicated.
         val join = ts.getOrNull(i)?.key
         if (join == "con" || join == "y" || join == "coma") {
@@ -75,7 +82,7 @@ object BatchParser {
                 if (ts.getOrNull(i)?.key in setOf("centavo","centavos")) i++
             }
         }
-        return Amount(cents,i).takeIf { cents in 1..999999999999L }
+        return Amount(cents,i,marked).takeIf { cents in 1..999999999999L }
     }
     // Narrow, observed speech-recognition mistakes; never guess an unrelated product.
     private val productAliases = listOf(
@@ -136,8 +143,8 @@ object BatchParser {
             var desc = name(last.replace(connector,""))
             val end = ts[a.next-1].end
             // Numbers at the start of a product (e.g. "dos paquetes") are not prices.
-            val explicit = connector.containsMatchIn(before) || t.raw == "$" || ts.getOrNull(a.next-1)?.key in setOf("pesos","peso","ars","luca","lucas")
-            if (desc.isBlank() && !amountLead.matches(last.trim()) && !priceFirst.containsMatchIn(raw.substring(end))) { i = a.next; continue }
+            val explicit = connector.containsMatchIn(before) || a.marked
+            if (desc.isBlank() && !a.marked && !amountLead.matches(last.trim()) && !priceFirst.containsMatchIn(raw.substring(end))) { i = a.next; continue }
             if (!explicit && desc.isNotBlank() && a.next < ts.size && ts[a.next].key in setOf("kilo","kilos","gramos","litro","litros","paquete","paquetes","unidad","unidades","botella","botellas","docena","docenas","kg","g","ml","medio","media")) { i = a.next; continue }
             var finalEnd = end
             var value = a.cents
@@ -149,7 +156,16 @@ object BatchParser {
                 desc = name(raw.substring(start,stop))
                 finalEnd = stop
             }
-            if (desc.isBlank()) { i = a.next; continue }
+            if (desc.isBlank() && a.marked) {
+                // Price first, including a bare price with no product. Stop before another explicit price.
+                val start = end
+                val tail = raw.substring(start)
+                val boundary = Regex("[;\\n,]|\\s+y\\s+",RegexOption.IGNORE_CASE).find(tail)?.range?.first ?: tail.length
+                val candidate = tail.substring(0,boundary)
+                val nextAmount = tokens(candidate).let { ct -> ct.indices.any { j -> amount(ct,j)?.marked == true } }
+                if (!nextAmount) { desc = name(candidate); finalEnd = start + boundary }
+            }
+            if (desc.isBlank() && !a.marked) { i = a.next; continue }
             val unit = perUnit.find(raw.substring(finalEnd))
             if (unit != null) {
                 val q = quantity(desc)

@@ -58,4 +58,16 @@ class BatchParserTest {
         assertEquals(VoiceDraft("pan",125050L),VoiceExpense.parse("pan 1.250,50"))
         assertEquals(VoiceDraft("pan",1250L),VoiceExpense.parse("pan 12,50"))
     }
+    @Test fun explicitPesoPrices() {
+        for (s in listOf("6 cervezas doce mil pesos","6 cervezas 12000 pesos","6 cervezas 12.000 pesos"))
+            assertEquals(s,VoiceDraft("6 cervezas",1200000L),VoiceExpense.parse(s))
+        assertEquals(VoiceDraft("",1200000L),VoiceExpense.parse("doce mil pesos"))
+        assertEquals(VoiceDraft("pan",50000L),VoiceExpense.parse("500 pesos pan"))
+        assertEquals(VoiceDraft("carne",1200000L),VoiceExpense.parse("12000 pesos en carne"))
+        assertEquals(VoiceDraft("cerveza",1200000L),VoiceExpense.parse("doce mil pesos de cerveza"))
+    }
+    @Test fun argentineMoneySlang() {
+        for ((phrase,value) in listOf("cien mangos" to 100L,"quinientos sopes" to 500L,"cinco gambas" to 500L,"media luca" to 500L,"una luca y media" to 1500L,"dos lucas quinientos" to 2500L,"cinco luquitas" to 5000L,"medio palo" to 500000L,"un palo y medio" to 1500000L,"dos palitos" to 2000000L))
+            assertEquals(phrase,VoiceDraft("compra",value*100),VoiceExpense.parse("compra $phrase"))
+    }
 }
