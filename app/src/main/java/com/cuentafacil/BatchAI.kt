@@ -42,16 +42,21 @@ object BatchAI {
         }
 
     suspend fun parse(text: String): BatchResult {
-        val local = BatchParser.parse(text)
+        val normalized = BatchParser.normalizeSpeech(text)
+        val local = BatchParser.parse(normalized)
         val nano = attempt(7000) {
             val model = Generation.getClient()
             try {
                 if (model.checkStatus() == FeatureStatus.AVAILABLE)
-                    model.generateContent(prompt(text)).candidates.firstOrNull()?.text
+                    model.generateContent(prompt(normalized)).candidates.firstOrNull()?.text
                 else null
             } finally { model.close() }
         }
-        if (nano != null) return BatchResult(nano, "Gemini en el dispositivo")
+        if (nano != null) {
+            val complete = local.isNotEmpty() && local.all { it.cents != null }
+            if (!complete || (nano.size == local.size && nano.map { it.cents } == local.map { it.cents }))
+                return BatchResult(nano, "Gemini en el dispositivo")
+        }
         return BatchResult(local, "Procesamiento local")
     }
 }

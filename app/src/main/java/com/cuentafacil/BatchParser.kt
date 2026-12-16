@@ -83,11 +83,22 @@ object BatchParser {
         Regex("\\bmilanese\\b",RegexOption.IGNORE_CASE) to "milanesa",
         Regex("\\bwow\\b",RegexOption.IGNORE_CASE) to "huevo"
     )
-    private fun normalizeSpeech(s: String): String {
-        var text = s.replace(Regex("[\\u00A0\\u202F]")," ")
+    internal fun normalizeSpeech(s: String): String {
+        var text = s.replace(Regex("[\\u00A0\\u202F\\u2007\\u2009]")," ")
             .replace(Regex("[\"“”]")," ")
-        // Speech engines sometimes split a thousands group across recognition segments.
-        text = text.replace(Regex("(?<![\\d.,])([1-9]\\d{0,2})\\s+(000)(?![\\d.,])"),"$1$2")
+        // Treat joined number words as numbers, not product names.
+        val numberWords = (units.keys + tens.keys + hundreds.keys).sortedByDescending { it.length }.joinToString("|")
+        text = text.replace(Regex("\\b($numberWords)mil\\b",RegexOption.IGNORE_CASE),"$1 mil")
+        // Recognizers can emit 12,000, 12 . 000, or a new segment such as 12. 000.
+        // Require exactly three digits per group; decimal fractions of one or two digits remain intact.
+        val grouped = Regex("(?<![\\d.,])([1-9]\\d{0,2})(?:[\\s.,]+\\d{3})+(?![\\d])")
+        text = grouped.replace(text) { match ->
+            val value = match.value
+            // Do not merge arbitrary whitespace-separated nonzero quantities/prices.
+            val groups = value.split(Regex("[\\s.,]+"))
+            val hasPunctuation = value.any { it == '.' || it == ',' }
+            if(hasPunctuation || groups.drop(1).all { it == "000" }) groups.joinToString("") else value
+        }
         return text.trim()
     }
     private fun name(s: String): String {

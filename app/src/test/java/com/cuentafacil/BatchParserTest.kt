@@ -50,4 +50,12 @@ class BatchParserTest {
         assertEquals(VoiceDraft("pan ½ kg",250000L),VoiceExpense.parse("pan medio kilo 2500"))
         assertEquals(VoiceDraft("½ kg de queso",null),VoiceExpense.parse("medio kilo de queso"))
     }
+    @Test fun twelveThousandRecognitionVariants() {
+        for (price in listOf("12000","12.000","12,000","12 000","12. 000","12, 000","12\n000","12 . 000","12\u00a0000","doce mil","docemil","12 mil")) {
+            assertEquals(price,listOf(VoiceDraft("6 cervezas",1200000L)),BatchParser.parse("6 cervezas $price"))
+            assertEquals(price,VoiceDraft("carne",1200000L),VoiceExpense.parse("carne $price"))
+        }
+        assertEquals(VoiceDraft("pan",125050L),VoiceExpense.parse("pan 1.250,50"))
+        assertEquals(VoiceDraft("pan",1250L),VoiceExpense.parse("pan 12,50"))
+    }
 }

@@ -37,11 +37,14 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     var rows by rememberSaveable(stateSaver = rowSaver) { mutableStateOf(emptyList<BatchRow>()) }
     var transcript by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("") }
+    var lastTranscript by rememberSaveable { mutableStateOf("") }
+    var showTranscript by rememberSaveable { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun process(text: String) {
         if (text.isBlank() || processing || busy) return
         processing = true
+        lastTranscript = text
         scope.launch {
             try {
                 val result = BatchAI.parse(text)
@@ -70,6 +73,10 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
         OutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
         if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotBlank()) Text(status)
+        if(lastTranscript.isNotBlank()) {
+            TextButton(onClick = { showTranscript = !showTranscript }) { Text(if(showTranscript) "Ocultar texto reconocido" else "Ver texto reconocido") }
+            if(showTranscript) Text(lastTranscript)
+        }
         rows.forEachIndexed { index, row ->
             fun edit(value: BatchRow) { rows = rows.mapIndexed { i, old -> if (i == index) value else old } }
             Card(Modifier.fillMaxWidth()) {
