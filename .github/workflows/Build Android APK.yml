@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -56,3 +57,17 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Send APK to Telegram
+        if: success() && github.ref == 'refs/heads/dev-2'
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          for APK in app/build/outputs/apk/debug/*.apk; do
+            curl --fail --silent --show-error \
+              -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+              -F "chat_id=${CHAT_ID}" \
+              -F "document=@${APK};filename=CuentaFacil-${GITHUB_REF_NAME}-${GITHUB_RUN_NUMBER}.apk" \
+              -F "caption=CuentaFacil | Branch: ${GITHUB_REF_NAME} | Build: #${GITHUB_RUN_NUMBER}"
+          done
