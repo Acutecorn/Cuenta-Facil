@@ -120,29 +120,29 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(Money.format(e.cents))
-                    MotionButtononClick = {
+                    MotionButton(onClick = {
                         selected = null
                         vm.setPaid(e) { ok -> message(if (!ok) "No se pudo actualizar el gasto" else if (e.paid) "Gasto marcado como pendiente" else "Gasto marcado como pagado") }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                         Text(if (e.paid) "Marcar como pendiente" else "Pagado", fontSize = 18.sp)
                     }
-                    MotionOutlinedButtononClick = { selected = null; deleting = e }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    MotionOutlinedButton(onClick = { selected = null; deleting = e }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                         Text("Eliminar", color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
                     }
                 }
             },
-            confirmButton = { MotionTextButtononClick = { selected = null }) { Text("Cancelar") } }
+            confirmButton = { MotionTextButton(onClick = { selected = null }) { Text("Cancelar") } }
         )
     }
     deleting?.let { e ->
         AlertDialog(onDismissRequest = { if (!busy) deleting = null }, title = { Text("¿Eliminar gasto?") }, text = { Text("${e.description} · ${Money.format(e.cents)}") }, confirmButton = {
-            MotionTextButtonenabled = !busy, onClick = { vm.delete(e) { ok -> if (ok) { deleting = null; editingId = null; scope.launch { if (snackbar.showSnackbar("Gasto eliminado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.restore(e) { restored -> message(if (restored) "Gasto restaurado" else "No se pudo restaurar") } } } else message("No se pudo eliminar") } }) { Text("Eliminar") }
-        }, dismissButton = { MotionTextButtonenabled = !busy, onClick = { deleting = null }) { Text("Cancelar") } })
+            MotionTextButton(enabled = !busy, onClick = { vm.delete(e) { ok -> if (ok) { deleting = null; editingId = null; scope.launch { if (snackbar.showSnackbar("Gasto eliminado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.restore(e) { restored -> message(if (restored) "Gasto restaurado" else "No se pudo restaurar") } } } else message("No se pudo eliminar") } }) { Text("Eliminar") }
+        }, dismissButton = { MotionTextButton(enabled = !busy, onClick = { deleting = null }) { Text("Cancelar") } })
     }
 }
 
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
-@Composable private fun AddButton(onClick: () -> Unit) { MotionButtononClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
+@Composable private fun AddButton(onClick: () -> Unit) { MotionButton(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
 
 @Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit) {
     val largeFont = LocalDensity.current.fontScale >= 1.3f
@@ -150,10 +150,10 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
-            if (largeFont) Column { Heading("Mis gastos"); MotionTextButtononClick = backup, modifier = Modifier.align(Alignment.End)) { Text("Respaldo") } }
-            else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; MotionTextButtononClick = backup) { Text("Respaldo") } }
+            if (largeFont) Column { Heading("Mis gastos"); MotionTextButton(onClick = backup, modifier = Modifier.align(Alignment.End)) { Text("Respaldo") } }
+            else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; MotionTextButton(onClick = backup) { Text("Respaldo") } }
         }
-        if (backupState.failed || !backupState.configured) item { MotionOutlinedButtononClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "Revisar respaldo" else if(expenses.isEmpty()) "Recuperar datos / Respaldo" else "Configurar respaldo", textAlign = TextAlign.Center) } }
+        if (backupState.failed || !backupState.configured) item { MotionOutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "Revisar respaldo" else if(expenses.isEmpty()) "Recuperar datos / Respaldo" else "Configurar respaldo", textAlign = TextAlign.Center) } }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -166,7 +166,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             }
         }
         item { AddButton(add) }
-        item { MotionOutlinedButtononClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras", fontSize = 18.sp, textAlign = TextAlign.Center) } }
+        item { MotionOutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras", fontSize = 18.sp, textAlign = TextAlign.Center) } }
         item { Text("Gastos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         dailyExpenses(expenses, expanded, expand, edit, actions, includeToday = true)
     }
@@ -259,7 +259,7 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
     val suggestions = remember(history, description) { frequentItems(history, description) }
     val parsed = Money.parse(amount)
     Column(modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        MotionTextButtononClick = onCancel, enabled = !busy) { Text("‹  Volver", fontSize = 18.sp) }
+        MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹  Volver", fontSize = 18.sp) }
         Heading(if (expense == null) "Nuevo gasto" else "Editar gasto")
         if (expense == null) {
             VoiceControls(voice, { focus.clearFocus(); voiceMessage = ""; startVoice() }, !busy, "🎙 Dictar gasto")
@@ -270,7 +270,7 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         if (expense == null && suggestions.isNotEmpty()) {
             Text("Compras frecuentes", fontSize = 17.sp, fontWeight = FontWeight.Medium)
             suggestions.forEach { suggestion ->
-                MotionOutlinedButtononClick = {
+                MotionOutlinedButton(onClick = {
                     description = suggestion.description
                     category = suggestion.category
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -283,14 +283,14 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         Text("Categoría (opcional)", fontSize = 18.sp)
         categories.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c, fontSize = 16.sp) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) } } }
         val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-        MotionOutlinedButtononClick = { showDate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
-        MotionButtononClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) }
-        if (expense != null) MotionOutlinedButtononClick = onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Eliminar gasto", color = MaterialTheme.colorScheme.error) }
+        MotionOutlinedButton(onClick = { showDate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
+        MotionButton(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) }
+        if (expense != null) MotionOutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Eliminar gasto", color = MaterialTheme.colorScheme.error) }
     }
     if (showDate) {
         val local = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         val state = rememberDatePickerState(initialSelectedDateMillis = local.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(onDismissRequest = { showDate = false }, confirmButton = { MotionTextButtononClick = { state.selectedDateMillis?.let { millis -> val chosen = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate(); val oldTime = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalTime(); timestamp = chosen.atTime(oldTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }; showDate = false }) { Text("Aceptar") } }, dismissButton = { MotionTextButtononClick = { showDate = false }) { Text("Cancelar") } }) { DatePicker(state) }
+        DatePickerDialog(onDismissRequest = { showDate = false }, confirmButton = { MotionTextButton(onClick = { state.selectedDateMillis?.let { millis -> val chosen = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate(); val oldTime = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalTime(); timestamp = chosen.atTime(oldTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }; showDate = false }) { Text("Aceptar") } }, dismissButton = { MotionTextButton(onClick = { showDate = false }) { Text("Cancelar") } }) { DatePicker(state) }
     }
 }
 
@@ -301,7 +301,7 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
     val total = current.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Heading("Resumen") }
-        item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { MotionOutlinedButtononClick = { offset-- }) { Text("‹", fontSize = 22.sp) }; Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)).replaceFirstChar { it.uppercase(locale) }, fontWeight = FontWeight.Bold); MotionOutlinedButtononClick = { offset++ }) { Text("›", fontSize = 22.sp) } } }
+        item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { MotionOutlinedButton(onClick = { offset-- }) { Text("‹", fontSize = 22.sp) }; Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)).replaceFirstChar { it.uppercase(locale) }, fontWeight = FontWeight.Bold); MotionOutlinedButton(onClick = { offset++ }) { Text("›", fontSize = 22.sp) } } }
         item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Total del mes"); Text(animatedMoney(total), fontSize = 32.sp, fontWeight = FontWeight.Bold); Text("Pendiente: ${animatedMoney(current.filterNot { it.paid }.sumOf { it.cents })}"); Text("Pagado: ${animatedMoney(current.filter { it.paid }.sumOf { it.cents })}"); Text("${current.size} gastos registrados") } } }
         item { Text("Gastos por categoría", style = MaterialTheme.typography.titleLarge) }
         items(categories) { category -> val value = current.filter { it.category == category }.sumOf { it.cents }; Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category, fontSize = 17.sp); Text(Money.format(value), fontWeight = FontWeight.Medium) }; LinearProgressIndicator(progress = { if (total == 0L) 0f else (value.toDouble() / total).toFloat() }, modifier = Modifier.fillMaxWidth().height(10.dp)) } }

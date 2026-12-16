@@ -170,12 +170,12 @@ internal fun VoiceControls(session: VoiceSession, start: () -> Unit, enabled: Bo
             Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(session.status,style = MaterialTheme.typography.titleMedium)
                 if(session.transcript.isNotBlank()) Text(session.transcript)
-                MotionButtononClick = session::finish,enabled = !session.finishing,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("■ Terminar dictado") }
-                MotionTextButtononClick = session::cancel,modifier = Modifier.fillMaxWidth()) { Text("Cancelar dictado") }
+                MotionButton(onClick = session::finish,enabled = !session.finishing,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("■ Terminar dictado") }
+                MotionTextButton(onClick = session::cancel,modifier = Modifier.fillMaxWidth()) { Text("Cancelar dictado") }
             }
         }
     } else {
-        MotionOutlinedButtononClick = start,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(label,style = MaterialTheme.typography.titleMedium) }
+        MotionOutlinedButton(onClick = start,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(label,style = MaterialTheme.typography.titleMedium) }
         if(session.status.isNotBlank()) Text(session.status)
     }
 }

@@ -73,15 +73,15 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     LazyColumn(modifier.imePadding().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "header") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MotionTextButtononClick = onCancel, enabled = !busy) { Text("‹ Volver") }
+        MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
         Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
         VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando")
         OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("O escribí una lista") }, modifier = Modifier.fillMaxWidth())
-        MotionOutlinedButtononClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
+        MotionOutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
         if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (status.isNotBlank()) Text(status)
         if(lastTranscript.isNotBlank()) {
-            MotionTextButtononClick = { showTranscript = !showTranscript }) { Text(if(showTranscript) "Ocultar texto reconocido" else "Ver texto reconocido") }
+            MotionTextButton(onClick = { showTranscript = !showTranscript }) { Text(if(showTranscript) "Ocultar texto reconocido" else "Ver texto reconocido") }
             if(showTranscript) Text(lastTranscript)
         }
         } }
@@ -96,15 +96,15 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                             group.forEach { c -> FilterChip(selected = row.category == c, onClick = { edit(row.copy(category = c)) }, enabled = enabled, label = { Text(c) }, modifier = Modifier.weight(1f)) }
                         }
                     }
-                    MotionTextButtononClick = { val index = rows.indexOfFirst { it.id == row.id }; if(index >= 0) { val entry = rows[index]; rows = rows.filterNot { it.id == row.id }; removalNotice.currentSnackbarData?.dismiss(); scope.launch { removalNotice.showSnackbar("Producto quitado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) .let { result -> if(result == SnackbarResult.ActionPerformed && rows.none { it.id == entry.id }) rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) } } } } }, enabled = enabled) { Text("Quitar producto",color = MaterialTheme.colorScheme.error) }
+                    MotionTextButton(onClick = { val index = rows.indexOfFirst { it.id == row.id }; if(index >= 0) { val entry = rows[index]; rows = rows.filterNot { it.id == row.id }; removalNotice.currentSnackbarData?.dismiss(); scope.launch { removalNotice.showSnackbar("Producto quitado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) .let { result -> if(result == SnackbarResult.ActionPerformed && rows.none { it.id == entry.id }) rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) } } } } }, enabled = enabled) { Text("Quitar producto",color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
         item(key = "footer") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SnackbarHost(removalNotice)
-        MotionOutlinedButtononClick = { rows = rows + BatchRow("", "", "Otros") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Agregar producto") }
+        MotionOutlinedButton(onClick = { rows = rows + BatchRow("", "", "Otros") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Agregar producto") }
         Text("Total: ${animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L })}", style = MaterialTheme.typography.headlineSmall)
-        MotionButtononClick = {
+        MotionButton(onClick = {
             val now = System.currentTimeMillis()
             onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = now) })
         }, enabled = enabled && rows.isNotEmpty() && rows.all { it.name.isNotBlank() && Money.parse(it.amount) != null }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("Guardar ${rows.size} gastos", fontSize = 18.sp, textAlign = TextAlign.Center) }
