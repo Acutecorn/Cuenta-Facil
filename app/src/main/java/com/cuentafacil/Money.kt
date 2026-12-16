@@ -6,7 +6,8 @@ import java.util.Locale
 
 object Money {
     private val locale = Locale.forLanguageTag("es-AR")
-    fun format(cents: Long): String = NumberFormat.getCurrencyInstance(locale).format(BigDecimal.valueOf(cents, 2))
+    private val currencyFormatter = ThreadLocal.withInitial { NumberFormat.getCurrencyInstance(locale) }
+    fun format(cents: Long): String = currencyFormatter.get()!!.format(BigDecimal.valueOf(cents, 2))
     // Argentine notation: 12.500,50 or 12500,50; ungrouped decimal point also accepted.
     fun parse(input: String): Long? {
         val s = input.trim().replace(" ", "")

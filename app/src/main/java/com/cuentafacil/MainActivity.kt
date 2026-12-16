@@ -14,6 +14,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.delay
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -177,24 +187,80 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
     val groups = expenses.groupBy { it.localDate() }.toMutableMap()
     if (includeToday) groups.putIfAbsent(today, emptyList())
     for ((date, entries) in groups.toSortedMap(reverseOrder())) {
-        val key = date.toString()
-        val open = expanded == key || expandAll
-        item(key = "day-$key") {
-            Card(onClick = { expand(if (open) null else key) }, modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(220), placementSpec = tween(300), fadeOutSpec = tween(220)), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(when (date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE", locale)).replaceFirstChar { it.uppercase(locale) } }, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodySmall)
-                        Text("Pendiente: ${animatedMoney(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.Medium)
+        val dayKey = date.toString()
+        val open = expanded == dayKey || expandAll
+        item(key = "day-$dayKey") {
+            DayGroup(date, today, entries, open, { expand(if(open) null else dayKey) }, edit, actions,
+                Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = tween(220)))
+        }
+    }
+}
+
+@Composable
+private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, open: Boolean, toggle: () -> Unit, edit: (Expense) -> Unit, actions: (Expense) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth()) {
+        val rotation by animateFloatAsState(if(open) 180f else 0f, animationSpec = tween(300, easing = FastOutSlowInEasing), label = "dayArrow")
+        Card(
+            onClick = toggle,
+            modifier = Modifier.fillMaxWidth().semantics { stateDescription = if(open) "Expandido" else "Contraído" },
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
+            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+        ) {
+            Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(when (date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE", locale)).replaceFirstChar { it.uppercase(locale) } }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodyMedium)
+                    Text("Pendiente: ${animatedMoney(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.SemiBold)
+                }
+                Surface(shape = RoundedCornerShape(10.dp), color = colors.surface.copy(alpha = 0.55f)) {
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Text("⌄", modifier = Modifier.rotate(rotation), fontSize = 26.sp, color = colors.onSurface)
                     }
-                    val rotation by animateFloatAsState(if(open) 180f else 0f, animationSpec = tween(300), label = "dayArrow")
-                    Text("⌄", modifier = Modifier.rotate(rotation), fontSize = 26.sp)
                 }
             }
         }
-        if (open) {
-            if (entries.isEmpty()) item(key = "empty-$key") { Text("No hay gastos registrados para este día.", modifier = Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(220)).padding(12.dp)) }
-            items(entries, key = { it.id }) { ExpenseRow(it, edit, actions, Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(250))) }
+        AnimatedVisibility(
+            visible = open,
+            enter = expandVertically(animationSpec = tween(320, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) + fadeIn(tween(160)),
+            exit = shrinkVertically(animationSpec = tween(280, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) + fadeOut(tween(180))
+        ) {
+            val railColor = colors.primary.copy(alpha = 0.4f)
+            Column(Modifier.fillMaxWidth().padding(start = 9.dp, top = 6.dp).drawBehind {
+                drawLine(railColor, Offset(0f,0f), Offset(0f,size.height), strokeWidth = 2.dp.toPx())
+            }.padding(start = 12.dp, bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnimatedDayEntries(entries, edit, actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedDayEntries(entries: List<Expense>, edit: (Expense) -> Unit, actions: (Expense) -> Unit) {
+    var previous by remember { mutableStateOf(entries) }
+    val currentIds = entries.mapTo(HashSet()) { it.id }
+    val visibleRows = entries.toMutableList().apply {
+        previous.forEachIndexed { index, expense ->
+            if(expense.id !in currentIds) add(index.coerceIn(0,size),expense)
+        }
+    }
+    LaunchedEffect(entries) {
+        previous = visibleRows.toList()
+        delay(300)
+        previous = entries
+    }
+    if(visibleRows.isEmpty()) Text("No hay gastos registrados para este día.", modifier = Modifier.padding(12.dp))
+    visibleRows.forEach { expense ->
+        key(expense.id) {
+            val visible = expense.id in currentIds
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(240, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top)
+            ) {
+                ExpenseRow(expense, { if(visible) edit(it) }, { if(visible) actions(it) })
+            }
         }
     }
 }
