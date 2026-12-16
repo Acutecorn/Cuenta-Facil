@@ -60,8 +60,10 @@ internal fun BackupScreen(modifier: Modifier, vm: ExpenseViewModel, state: Backu
         TextButton(onClick = { scanFolder.launch(initialDocuments) },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Buscar en otra carpeta",textAlign = TextAlign.Center) }
         TextButton(onClick = { restore.launch(arrayOf("application/json","text/plain","application/octet-stream","*/*")) },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Elegir archivo manualmente",textAlign = TextAlign.Center) }
         HorizontalDivider()
-        Text("Google Drive",style = MaterialTheme.typography.titleLarge)
-        Text("Guardá una copia adicional en Drive. No es una sincronización automática.")
+        DriveBackupPanel(busy,message,::discovered)
+        HorizontalDivider()
+        Text("Exportación manual",style = MaterialTheme.typography.titleLarge)
+        Text("Guardá un archivo visible en Drive si querés conservar una copia independiente.")
         OutlinedButton(onClick = { driveHelp = true },enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Guardar en Drive",fontSize = 17.sp,textAlign = TextAlign.Center) }
         TextButton(onClick = { restore.launch(arrayOf("application/json","text/plain","application/octet-stream","*/*")) },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Recuperar desde Drive",textAlign = TextAlign.Center) }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())

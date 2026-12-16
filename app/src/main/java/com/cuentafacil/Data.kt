@@ -35,10 +35,12 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+internal fun openExpenseDatabase(context: android.content.Context) = Room.databaseBuilder(context, ExpenseDatabase::class.java, "expenses.db").addMigrations(MIGRATION_1_2).build()
+
 data class BackupState(val configured: Boolean, val automatic: Boolean, val lastSuccess: Long, val failed: Boolean)
 
 class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
-    private val db = Room.databaseBuilder(app, ExpenseDatabase::class.java, "expenses.db").addMigrations(MIGRATION_1_2).build()
+    private val db = openExpenseDatabase(app)
     private val dao = db.expenses()
     private val storage = BackupStorage(app)
     private val _backupState = MutableStateFlow(readBackupState())
@@ -112,7 +114,7 @@ class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
-            try { action(); if (backup) autoBackup(); result(true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { result(false) } finally { _busy.value = false }
+            try { action(); if (backup) { autoBackup(); runCatching { DriveSettings.enqueue(getApplication<Application>()) } }; result(true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { result(false) } finally { _busy.value = false }
         }
     }
     override fun onCleared() { db.close(); super.onCleared() }

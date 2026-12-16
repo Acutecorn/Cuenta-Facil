@@ -11,14 +11,16 @@ android {
         applicationId = "com.cuentafacil"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.4"
+        versionCode = 13
+        versionName = "0.5.5"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.compose.material3:material3")
