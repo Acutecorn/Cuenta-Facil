@@ -37,13 +37,17 @@ class BatchParserTest {
         assertEquals(VoiceDraft("huevo",null),VoiceExpense.parse("wow"))
         assertEquals(VoiceDraft("6 huevos",null),VoiceExpense.parse("huevo media docena"))
         assertEquals(VoiceDraft("6 huevos",150000L),VoiceExpense.parse("wow media docena 1500"))
-        assertEquals(VoiceDraft("Medio kilo de milanesa",null),VoiceExpense.parse("milanese medio kilo"))
-        assertEquals(VoiceDraft("Medio kilo de milanesa",500000L),VoiceExpense.parse("milanesa medio kilo 5000"))
+        assertEquals(VoiceDraft("½ kg de milanesa",null),VoiceExpense.parse("milanese medio kilo"))
+        assertEquals(VoiceDraft("½ kg de milanesa",500000L),VoiceExpense.parse("milanesa medio kilo 5000"))
     }
     @Test fun reportedSplitThousands() {
         assertEquals(listOf(VoiceDraft("6 cervezas",1200000L)),BatchParser.parse("6 cervezas 12000"))
         assertEquals(listOf(VoiceDraft("seis cervezas",1200000L)),BatchParser.parse("seis cervezas 12 000"))
         assertEquals(listOf(VoiceDraft("seis cervezas",1200000L)),BatchParser.parse("\"seis\"cervezas 12\n000"))
         assertEquals(listOf(VoiceDraft("pan",200000L),VoiceDraft("6 cervezas",1200000L)),BatchParser.parse("pan 2000 y 6 cervezas 12 000"))
+    }
+    @Test fun halfKiloNotation() {
+        assertEquals(VoiceDraft("pan ½ kg",250000L),VoiceExpense.parse("pan medio kilo 2500"))
+        assertEquals(VoiceDraft("½ kg de queso",null),VoiceExpense.parse("medio kilo de queso"))
     }
 }

@@ -96,8 +96,9 @@ object BatchParser {
         for ((pattern,replacement) in productAliases) text = text.replace(pattern,replacement)
         text = text.replace(Regex("\\bhuevos?\\s+media\\s+docena\\b",RegexOption.IGNORE_CASE),"6 huevos")
             .replace(Regex("\\bmedia\\s+docena\\s+(?:de\\s+)?huevos?\\b",RegexOption.IGNORE_CASE),"6 huevos")
-            .replace(Regex("\\bmilanesas?\\s+medio\\s+kilo\\b",RegexOption.IGNORE_CASE),"Medio kilo de milanesa")
-            .replace(Regex("\\bmedio\\s+kilo\\s+(?:de\\s+)?milanesas?\\b",RegexOption.IGNORE_CASE),"Medio kilo de milanesa")
+            .replace(Regex("\\bmilanesas?\\s+medio\\s+kilo\\b",RegexOption.IGNORE_CASE),"½ kg de milanesa")
+            .replace(Regex("\\bmedio\\s+kilo\\s+(?:de\\s+)?milanesas?\\b",RegexOption.IGNORE_CASE),"½ kg de milanesa")
+        text = text.replace(Regex("\\bmedio\\s+kilo(?:gramo)?\\b",RegexOption.IGNORE_CASE),"½ kg")
         return text.replace(Regex("\\s+")," ").trim()
     }
     private fun quantity(s: String): Long? {
