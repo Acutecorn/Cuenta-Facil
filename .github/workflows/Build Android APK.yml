@@ -79,7 +79,8 @@ jobs:
         run: |
           for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/performance/*.apk; do
             [ -f "$APK" ] || continue
-            VARIANT="$(basename "$(dirname "$APK")")
+            VARIANT="${APK%/*}"
+            VARIANT="${VARIANT##*/}"
             curl --fail --silent --show-error \
               -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
               -F "chat_id=${CHAT_ID}" \
