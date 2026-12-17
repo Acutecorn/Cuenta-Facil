@@ -191,13 +191,13 @@ internal fun rememberVoiceSession(autoStart: Boolean = false, onResult: (String)
 }
 
 @Composable
-internal fun VoiceControls(session: VoiceSession, start: () -> Unit, enabled: Boolean, label: String) {
+internal fun VoiceControls(session: VoiceSession, start: () -> Unit, enabled: Boolean, label: String, compact: Boolean = false) {
     if(session.active || session.finishing) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(session.status,style = MaterialTheme.typography.titleMedium,color = if(session.ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 if(!session.ready && !session.finishing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if(session.transcript.isNotBlank()) Text(session.transcript)
+                if(!compact && session.transcript.isNotBlank()) Text(session.transcript)
                 MotionButton(onClick = session::finish,enabled = !session.finishing,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("■ Terminar dictado") }
                 MotionTextButton(onClick = session::cancel,modifier = Modifier.fillMaxWidth()) { Text("Cancelar dictado") }
             }

@@ -12,6 +12,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import java.util.UUID
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +45,7 @@ private val rowSaver = listSaver<List<BatchRow>, String>(
 )
 private val batchCategories = listOf("Comida", "Transporte", "Salud", "Servicios", "Hogar", "Otros")
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoStart: Boolean = false, onCancel: () -> Unit, onSave: (List<Expense>) -> Unit) {
     var rows by rememberSaveable(stateSaver = rowSaver) { mutableStateOf(emptyList<BatchRow>()) }
@@ -45,6 +53,9 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     var status by rememberSaveable { mutableStateOf("") }
     var lastTranscript by rememberSaveable { mutableStateOf("") }
     var showTranscript by rememberSaveable { mutableStateOf(false) }
+    var showManual by rememberSaveable { mutableStateOf(false) }
+    var timestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDate by rememberSaveable { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val removalNotice = remember { SnackbarHostState() }
@@ -81,53 +92,122 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
         process(text)
     }
     // Auto-start is captured before the header's first composition.
-    var autoGemini by remember { mutableStateOf(autoStart && !started && useGemini) }
+    var autoGemini by rememberSaveable { mutableStateOf(autoStart && !started && useGemini) }
     LaunchedEffect(Unit) { started = true }
     val enabled = !busy && !processing && !voice.active && !voice.finishing && !gemini.recording && !gemini.processing
-    val largeFont = LocalDensity.current.fontScale >= 1.3f
+    val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+    val canSave = enabled && rows.isNotEmpty() && rows.all { it.name.isNotBlank() && Money.parse(it.amount) != null }
+    val latestEnabled by rememberUpdatedState(enabled)
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val dictating = voice.active || voice.finishing || gemini.recording || gemini.processing
     if(showGeminiSettings) GeminiSettings(onDismiss = { showGeminiSettings = false }, onSaved = { geminiKey = it; localOnly = false; showGeminiSettings = false })
-    LazyColumn(modifier.imePadding().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(key = "header") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
-        Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
-        if(useGemini) GeminiRecordingControls(gemini,geminiKey,enabled,autoGemini,::receiveGemini, onAutoStarted = { autoGemini = false }) { localOnly = true }
-        else {
-            VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando")
-            if(geminiKey.isNotBlank()) MotionTextButton(onClick = { localOnly = false },enabled = enabled) { Text("Usar Gemini") }
-        }
-        MotionTextButton(onClick = { showGeminiSettings = true },enabled = enabled) { Text("Configurar Gemini") }
-        OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("O escribí una lista") }, modifier = Modifier.fillMaxWidth())
-        MotionOutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
-        if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (status.isNotBlank()) Text(status)
-        if(lastTranscript.isNotBlank()) {
-            MotionTextButton(onClick = { showTranscript = !showTranscript }) { Text(if(showTranscript) "Ocultar texto reconocido" else "Ver texto reconocido") }
-            if(showTranscript) Text(lastTranscript)
-        }
-        } }
-        items(rows, key = { it.id }) { row ->
-            fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
-            Card(Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(250)).fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(row.name, { edit(row.copy(name = it.take(120))) }, enabled = enabled, label = { Text("Producto") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
-                    batchCategories.chunked(if(largeFont) 1 else 2).forEach { group ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            group.forEach { c -> FilterChip(selected = row.category == c, onClick = { edit(row.copy(category = c)) }, enabled = enabled, label = { Text(c) }, modifier = Modifier.weight(1f)) }
+    if(showDate) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(onDismissRequest = { showDate = false },
+            confirmButton = { MotionTextButton(onClick = {
+                state.selectedDateMillis?.let { millis ->
+                    val chosen = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                    val oldTime = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalTime()
+                    timestamp = chosen.atTime(oldTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }
+                showDate = false
+            }) { Text("Aceptar") } },
+            dismissButton = { MotionTextButton(onClick = { showDate = false }) { Text("Cancelar") } }
+        ) { DatePicker(state) }
+    }
+    Column(modifier.imePadding()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
+                    Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
+                    MotionOutlinedButton(onClick = { focus.clearFocus(); showDate = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Fecha: " + date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),fontSize = 17.sp)
+                    }
+                    if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (status.isNotBlank()) Text(status)
+                    if (voice.active && voice.transcript.isNotBlank()) Text(voice.transcript)
+                    MotionTextButton(onClick = { showManual = !showManual }, enabled = enabled) {
+                        Text(if(showManual) "Ocultar opciones de texto" else "Escribir lista / Más opciones")
+                    }
+                    AnimatedVisibility(showManual) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("Escribí una lista") }, modifier = Modifier.fillMaxWidth())
+                            MotionOutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
+                            MotionTextButton(onClick = { showGeminiSettings = true },enabled = enabled) { Text("Configurar Gemini") }
+                            if(geminiKey.isNotBlank()) MotionTextButton(onClick = { if(useGemini) gemini.discard(); localOnly = useGemini },enabled = enabled) { Text(if(useGemini) "Usar dictado normal" else "Usar Gemini") }
+                            if(lastTranscript.isNotBlank()) {
+                                MotionTextButton(onClick = { showTranscript = !showTranscript }) { Text(if(showTranscript) "Ocultar texto reconocido" else "Ver texto reconocido") }
+                                if(showTranscript) Text(lastTranscript)
+                            }
                         }
                     }
-                    MotionTextButton(onClick = { val index = rows.indexOfFirst { it.id == row.id }; if(index >= 0) { val entry = rows[index]; rows = rows.filterNot { it.id == row.id }; removalNotice.currentSnackbarData?.dismiss(); scope.launch { removalNotice.showSnackbar("Producto quitado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long) .let { result -> if(result == SnackbarResult.ActionPerformed && rows.none { it.id == entry.id }) rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) } } } } }, enabled = enabled) { Text("Quitar producto",color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            items(rows, key = { it.id }) { row ->
+                fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
+                var categoryOpen by remember { mutableStateOf(false) }
+                Card(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = tween(220), fadeOutSpec = tween(180)).fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedTextField(row.name, { edit(row.copy(name = it.take(120))) }, enabled = enabled, label = { Text("Producto") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                MotionTextButton(onClick = { categoryOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                                    Text(row.category + " ▾", textAlign = TextAlign.Start)
+                                }
+                                DropdownMenu(expanded = categoryOpen && enabled, onDismissRequest = { categoryOpen = false }) {
+                                    batchCategories.forEach { category ->
+                                        DropdownMenuItem(text = { Text(if(row.category == category) "✓ " + category else category) },
+                                            onClick = { edit(row.copy(category = category)); categoryOpen = false })
+                                    }
+                                }
+                            }
+                            IconButton(onClick = {
+                                val index = rows.indexOfFirst { it.id == row.id }
+                                if(index >= 0) {
+                                    val entry = rows[index]
+                                    rows = rows.filterNot { it.id == row.id }
+                                    removalNotice.currentSnackbarData?.dismiss()
+                                    scope.launch {
+                                        val result = removalNotice.showSnackbar("Producto quitado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long)
+                                        if(result == SnackbarResult.ActionPerformed && latestEnabled && rows.none { it.id == entry.id })
+                                            rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) }
+                                    }
+                                }
+                            }, enabled = enabled, modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
+                                Text("×",fontSize = 24.sp,color = if(enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = "add") {
+                MotionOutlinedButton(onClick = { rows = rows + BatchRow("", "", "Otros") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Agregar producto") }
+            }
+        }
+        // Keep the actions in reach independently of the number of products.
+        // Hide them during text entry to leave room for the keyboard.
+        Surface(tonalElevation = 3.dp, shadowElevation = 3.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp,vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if(!keyboardOpen) {
+                    SnackbarHost(removalNotice)
+                    if(useGemini) GeminiRecordingControls(gemini,geminiKey,enabled,autoGemini,::receiveGemini, onAutoStarted = { autoGemini = false }, compact = true) { localOnly = true }
+                    else VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando", compact = true)
+                    if(!dictating && rows.isNotEmpty()) {
+                        Text("Total: " + animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L }), style = MaterialTheme.typography.titleLarge)
+                        MotionButton(onClick = {
+                            focus.clearFocus()
+                            removalNotice.currentSnackbarData?.dismiss()
+                            onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = timestamp) })
+                        }, enabled = canSave, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            Text("Guardar " + rows.size + " gastos", fontSize = 18.sp, textAlign = TextAlign.Center)
+                        }
+                    }
+                } else {
+                    MotionTextButton(onClick = { focus.clearFocus() },modifier = Modifier.fillMaxWidth()) { Text("Listo") }
                 }
             }
         }
-        item(key = "footer") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SnackbarHost(removalNotice)
-        MotionOutlinedButton(onClick = { rows = rows + BatchRow("", "", "Otros") }, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Agregar producto") }
-        Text("Total: ${animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L })}", style = MaterialTheme.typography.headlineSmall)
-        MotionButton(onClick = {
-            val now = System.currentTimeMillis()
-            onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = now) })
-        }, enabled = enabled && rows.isNotEmpty() && rows.all { it.name.isNotBlank() && Money.parse(it.amount) != null }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("Guardar ${rows.size} gastos", fontSize = 18.sp, textAlign = TextAlign.Center) }
-        } }
     }
 }

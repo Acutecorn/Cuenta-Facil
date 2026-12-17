@@ -148,7 +148,7 @@ internal fun GeminiSettings(onDismiss: ()->Unit,onSaved: (String)->Unit) {
 }
 
 @Composable
-internal fun GeminiRecordingControls(recorder: GeminiRecorder,key: String,enabled: Boolean,autoStart: Boolean,onResult: (GeminiAudio.Result)->Unit,onAutoStarted: ()->Unit,onLocal: ()->Unit) {
+internal fun GeminiRecordingControls(recorder: GeminiRecorder,key: String,enabled: Boolean,autoStart: Boolean,onResult: (GeminiAudio.Result)->Unit,onAutoStarted: ()->Unit,compact: Boolean = false,onLocal: ()->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(onResult)
@@ -166,8 +166,8 @@ internal fun GeminiRecordingControls(recorder: GeminiRecorder,key: String,enable
     if(recorder.recording) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(recorder.status,style = MaterialTheme.typography.titleMedium,color = MaterialTheme.colorScheme.primary)
-                Text("%02d:%02d".format(recorder.elapsed/60,recorder.elapsed%60))
+                Text(if(compact) "Grabando… " + "%02d:%02d".format(recorder.elapsed/60,recorder.elapsed%60) else recorder.status,style = MaterialTheme.typography.titleMedium,color = MaterialTheme.colorScheme.primary)
+                if(!compact) Text("%02d:%02d".format(recorder.elapsed/60,recorder.elapsed%60))
                 MotionButton(onClick = { recorder.finish(scope,key) { latest(it) } },modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("■ Terminar dictado") }
                 MotionTextButton(onClick = recorder::discard) { Text("Cancelar dictado") }
             }
@@ -182,7 +182,7 @@ internal fun GeminiRecordingControls(recorder: GeminiRecorder,key: String,enable
             MotionButton(onClick = { recorder.upload(scope,key) { latest(it) } },enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Reintentar audio") }
             MotionTextButton(onClick = recorder::discard) { Text("Descartar grabación") }
         } else MotionButton(onClick = { start() },enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras") }
-        MotionTextButton(onClick = { recorder.discard(); onLocal() },enabled = enabled) { Text("Usar dictado normal") }
+        if(!compact || recorder.hasAudio || recorder.status.isNotBlank()) MotionTextButton(onClick = { recorder.discard(); onLocal() },enabled = enabled) { Text("Usar dictado normal") }
     }
     if(denied) Text("Permití el micrófono para grabar.",color = MaterialTheme.colorScheme.error)
 }
