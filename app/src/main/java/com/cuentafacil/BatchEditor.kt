@@ -50,14 +50,14 @@ private val batchCategories = listOf("Comida", "Transporte", "Salud", "Servicios
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoStart: Boolean = false, onCancel: () -> Unit, onSave: (List<Expense>) -> Unit) {
-    var rows by rememberSaveable(stateSaver = rowSaver) { mutableStateOf(emptyList<BatchRow>()) }
+fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoStart: Boolean = false, onCancel: () -> Unit, onSave: (List<Expense>) -> Unit, initial: List<Expense> = emptyList(), saleCustomer: String? = null, commercial: Boolean = false) {
+    var rows by rememberSaveable(stateSaver = rowSaver) { mutableStateOf(initial.map { BatchRow(it.description,Money.edit(it.cents),it.category) }) }
     var transcript by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("") }
     var lastTranscript by rememberSaveable { mutableStateOf("") }
     var showTranscript by rememberSaveable { mutableStateOf(false) }
     var showManual by rememberSaveable { mutableStateOf(false) }
-    var timestamp by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var timestamp by rememberSaveable { mutableLongStateOf(initial.firstOrNull()?.timestamp ?: System.currentTimeMillis()) }
     var showDate by rememberSaveable { mutableStateOf(false) }
     var processing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -130,7 +130,8 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                     Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp,vertical = 8.dp)) {
-                            Text("Lista de compras",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                            Text(if(commercial) "Registrar venta" else "Lista de compras",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                            if(commercial) Text(saleCustomer ?: "Sin cliente",style = MaterialTheme.typography.bodyMedium)
                             Row(Modifier.fillMaxWidth().clickable(enabled = enabled,onClick = { focus.clearFocus(); showDate = true }).heightIn(min = 48.dp),
                                 verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AppGlyph("calendar",tint = MaterialTheme.colorScheme.primary)
@@ -252,7 +253,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                         Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer,contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
                             Column(Modifier.fillMaxWidth().padding(if(largeFont) 6.dp else 10.dp),horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(if(largeFont) "Total · " + rows.size + if(rows.size == 1) " producto" else " productos" else "Total de compras",style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
+                                Text(if(largeFont) "Total · " + rows.size + if(rows.size == 1) " producto" else " productos" else if(commercial) "Total de la venta" else "Total de compras",style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
                                 Text(animatedMoney(totalCents),style = if(largeFont) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,fontWeight = FontWeight.Bold,textAlign = TextAlign.Center)
                                 if(!largeFont) Text(rows.size.toString() + if(rows.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
                                 MotionButton(onClick = {
@@ -260,7 +261,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                                     removalNotice.currentSnackbarData?.dismiss()
                                     onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = timestamp) })
                                 },enabled = canSave,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                                    Text("Guardar lista",fontSize = 18.sp,textAlign = TextAlign.Center)
+                                    Text(if(commercial) "Continuar" else "Guardar lista",fontSize = 18.sp,textAlign = TextAlign.Center)
                                 }
                             }
                         }

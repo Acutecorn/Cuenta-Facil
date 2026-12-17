@@ -8,11 +8,11 @@ android {
     namespace = "com.cuentafacil"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.cuentafacil.geminitest"
+        applicationId = "com.cuentafacil.commercial"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.5.16-gemini.1"
+        versionCode = 28
+        versionName = "0.6.0-commercial.1"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }

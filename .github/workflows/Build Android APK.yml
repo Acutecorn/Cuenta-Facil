@@ -3,7 +3,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: ["main", "dev", "dev-2", "gemini-test"]
+    branches: ["main", "dev", "dev-2", "gemini-test", "commercial-dev"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -51,11 +51,11 @@ jobs:
         run: gradle assembleDebug --stacktrace
 
       - name: Build optimized performance APK
-        if: github.ref == 'refs/heads/gemini-test'
+        if: (github.ref == 'refs/heads/gemini-test' || github.ref == 'refs/heads/commercial-dev')
         run: gradle assemblePerformance --stacktrace
 
       - name: Upload optimized APK
-        if: github.ref == 'refs/heads/gemini-test'
+        if: (github.ref == 'refs/heads/gemini-test' || github.ref == 'refs/heads/commercial-dev')
         uses: actions/upload-artifact@v4
         with:
           name: CuentaFacil-performance
@@ -73,7 +73,7 @@ jobs:
 
       - name: Send APK to Telegram
         id: telegram_delivery
-        if: success() && (github.ref == 'refs/heads/dev-2' || github.ref == 'refs/heads/gemini-test')
+        if: success() && (github.ref == 'refs/heads/dev-2' || (github.ref == 'refs/heads/gemini-test' || github.ref == 'refs/heads/commercial-dev'))
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -90,7 +90,7 @@ jobs:
           done
 
       - name: Notify Telegram on failure
-        if: failure() && github.ref == 'refs/heads/gemini-test'
+        if: failure() && (github.ref == 'refs/heads/gemini-test' || github.ref == 'refs/heads/commercial-dev')
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

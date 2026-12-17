@@ -84,7 +84,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF99D5B8), onPrimary = Color(0xFF103B2A), primaryContainer = Color(0xFF214D3B), onPrimaryContainer = Color(0xFFD7F5E3), secondaryContainer = Color(0xFF294C3C), onSecondaryContainer = Color(0xFFD7F5E3), secondary = Color(0xFFB5CCBF), onSecondary = Color(0xFF20382C), background = Color(0xFF111814), surface = Color(0xFF111814), onSurface = Color(0xFFE2EBE4), onBackground = Color(0xFFE2EBE4), surfaceContainer = Color(0xFF202A24), surfaceContainerHigh = Color(0xFF29352D), outline = Color(0xFF85988B)) else lightColorScheme(primary = Color(0xFF24694F), background = Color(0xFFF6F7F9), surface = Color(0xFFF6F7F9), primaryContainer = Color(0xFFD5EBDD))) {
-                ExpenseApp()
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val prefs = remember { context.getSharedPreferences("app_mode",android.content.Context.MODE_PRIVATE) }
+                var commercial by rememberSaveable { mutableStateOf(prefs.getBoolean("commercial",false)) }
+                fun switchMode(value: Boolean) { prefs.edit().putBoolean("commercial",value).apply(); commercial = value }
+                if(commercial) CommercialApp(onPersonal = { switchMode(false) })
+                else ExpenseApp(onCommercial = { switchMode(true) })
             }
         }
     }
@@ -92,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
+private fun ExpenseApp(onCommercial: () -> Unit,vm: ExpenseViewModel = viewModel()) {
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val backupState by vm.backupState.collectAsStateWithLifecycle()
@@ -132,7 +137,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
             "Respaldo" -> BackupScreen(modifier, vm, backupState, busy, expenses.size, { tab = "Inicio" }, ::message)
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" }, { if(!busy) selectedBatch = it })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" }, { if(!busy) selectedBatch = it }, { if(!busy) onCommercial() })
             "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it }, { if(!busy) selectedBatch = it })
             else -> Summary(modifier, expenses)
         }
@@ -203,7 +208,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { MotionButton(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit, batchActions: (String) -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit, batchActions: (String) -> Unit, onCommercial: () -> Unit) {
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     val pending = remember(expenses) { expenses.sumOf { if(it.paid) 0L else it.cents } }
     val paid = remember(expenses) { expenses.sumOf { if(it.paid) it.cents else 0L } }
@@ -215,6 +220,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp,vertical = 8.dp)) {
+                    ModeSwitch(false,onCommercial)
                     Text("Mis gastos",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth().clickable(onClick = backup).heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
