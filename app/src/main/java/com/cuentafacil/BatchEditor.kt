@@ -17,6 +17,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.rememberScrollState
@@ -195,13 +197,20 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                     if(useGemini) GeminiRecordingControls(gemini,geminiKey,enabled,autoGemini,::receiveGemini, onAutoStarted = { autoGemini = false }, compact = true) { localOnly = true }
                     else VoiceControls(voice, { focus.clearFocus(); startVoice() }, enabled, if(rows.isEmpty()) "🎙 Dictar compras" else "🎙 Seguir dictando", compact = true)
                     if(!dictating && rows.isNotEmpty()) {
-                        Text("Total: " + animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L }), style = MaterialTheme.typography.titleLarge)
-                        MotionButton(onClick = {
-                            focus.clearFocus()
-                            removalNotice.currentSnackbarData?.dismiss()
-                            onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = timestamp) })
-                        }, enabled = canSave, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                            Text("Guardar " + rows.size + " gastos", fontSize = 18.sp, textAlign = TextAlign.Center)
+                        Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer,contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp),horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Total de compras",style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
+                                Text(animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L }),style = MaterialTheme.typography.headlineMedium,fontWeight = FontWeight.Bold,textAlign = TextAlign.Center)
+                                Text(rows.size.toString() + if(rows.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
+                                MotionButton(onClick = {
+                                    focus.clearFocus()
+                                    removalNotice.currentSnackbarData?.dismiss()
+                                    onSave(rows.map { Expense(description = it.name.trim(), cents = Money.parse(it.amount)!!, category = it.category, timestamp = timestamp) })
+                                },enabled = canSave,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                    Text("Guardar lista",fontSize = 18.sp,textAlign = TextAlign.Center)
+                                }
+                            }
                         }
                     }
                 } else {

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 @Entity(tableName = "expenses")
-data class Expense(@PrimaryKey(autoGenerate = true) val id: Long = 0, val description: String, val cents: Long, val category: String, val timestamp: Long, @ColumnInfo(defaultValue = "0") val paid: Boolean = false)
+data class Expense(@PrimaryKey(autoGenerate = true) val id: Long = 0, val description: String, val cents: Long, val category: String, val timestamp: Long, @ColumnInfo(defaultValue = "0") val paid: Boolean = false, val batchId: String? = null)
 
 @Dao
 interface ExpenseDao {
@@ -23,10 +23,12 @@ interface ExpenseDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(expense: Expense)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertAll(expenses: List<Expense>)
     @Query("UPDATE expenses SET paid = :paid WHERE id = :id") suspend fun setPaid(id: Long, paid: Boolean)
+    @Query("UPDATE expenses SET paid = :paid WHERE batchId = :batchId") suspend fun setBatchPaid(batchId: String, paid: Boolean)
+    @Query("UPDATE expenses SET timestamp = :timestamp WHERE batchId = :batchId") suspend fun setBatchDate(batchId: String, timestamp: Long)
     @Update suspend fun update(expense: Expense)
     @Delete suspend fun delete(expense: Expense)
 }
-@Database(entities = [Expense::class], version = 2, exportSchema = true)
+@Database(entities = [Expense::class], version = 3, exportSchema = true)
 abstract class ExpenseDatabase : RoomDatabase() { abstract fun expenses(): ExpenseDao }
 
 private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -35,10 +37,16 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE expenses ADD COLUMN batchId TEXT")
+    }
+}
+
 data class BackupState(val configured: Boolean, val automatic: Boolean, val lastSuccess: Long, val failed: Boolean)
 
 class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
-    private val db = Room.databaseBuilder(app, ExpenseDatabase::class.java, "expenses.db").addMigrations(MIGRATION_1_2).build()
+    private val db = Room.databaseBuilder(app, ExpenseDatabase::class.java, "expenses.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3).build()
     private val dao = db.expenses()
     private val storage = BackupStorage(app)
     private val _backupState = MutableStateFlow(readBackupState())
@@ -112,7 +120,13 @@ class ExpenseViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
     fun save(expense: Expense, result: (Boolean) -> Unit) = execute(result) { if (expense.id == 0L) dao.insert(expense) else dao.update(expense) }
-    fun saveBatch(expenses: List<Expense>, result: (Boolean) -> Unit) = execute(result) { dao.insertAll(expenses) }
+    fun saveBatch(expenses: List<Expense>, result: (Boolean) -> Unit) = execute(result) {
+        require(expenses.isNotEmpty() && expenses.all { it.id == 0L && it.timestamp == expenses.first().timestamp })
+        val batchId = java.util.UUID.randomUUID().toString()
+        db.withTransaction { dao.insertAll(expenses.map { it.copy(batchId = batchId) }) }
+    }
+    fun setBatchPaid(batchId: String, paid: Boolean, result: (Boolean) -> Unit) = execute(result) { dao.setBatchPaid(batchId,paid) }
+    fun setBatchDate(batchId: String, timestamp: Long, result: (Boolean) -> Unit) = execute(result) { dao.setBatchDate(batchId,timestamp) }
     fun setPaid(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.setPaid(expense.id, !expense.paid) }
     fun delete(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.delete(expense) }
     fun restore(expense: Expense, result: (Boolean) -> Unit) = execute(result) { dao.insert(expense) }

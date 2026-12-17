@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val expenses by vm.expenses.collectAsStateWithLifecycle()
@@ -88,6 +89,8 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<Expense?>(null) }
     var selected by remember { mutableStateOf<Expense?>(null) }
+    var selectedBatch by remember { mutableStateOf<String?>(null) }
+    var dateBatch by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun message(text: String) { scope.launch { snackbar.showSnackbar(text) } }
@@ -116,11 +119,44 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else when (tab) {
             "Respaldo" -> BackupScreen(modifier, vm, backupState, busy, expenses.size, { tab = "Inicio" }, ::message)
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" })
-            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" }, { if(!busy) selectedBatch = it })
+            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it }, { if(!busy) selectedBatch = it })
             else -> Summary(modifier, expenses)
         }
             }
+        }
+    }
+    selectedBatch?.let { id ->
+        val members = expenses.filter { it.batchId == id }
+        if(members.isNotEmpty()) {
+            val allPaid = members.all { it.paid }
+            AlertDialog(onDismissRequest = { selectedBatch = null }, title = { Text("Lista de compras") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(Money.format(members.sumOf { it.cents }))
+                    MotionButton(onClick = {
+                        selectedBatch = null
+                        vm.setBatchPaid(id,!allPaid) { ok -> message(if(ok) "Lista actualizada" else "No se pudo actualizar la lista") }
+                    },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text(if(allPaid) "Marcar todo como pendiente" else "Marcar todo como pagado") }
+                    MotionOutlinedButton(onClick = { selectedBatch = null; dateBatch = id },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Cambiar fecha de la lista") }
+                } }, confirmButton = { MotionTextButton(onClick = { selectedBatch = null }) { Text("Cerrar") } })
+        }
+    }
+    dateBatch?.let { id ->
+        val original = expenses.firstOrNull { it.batchId == id }
+        if(original != null) {
+            val local = Instant.ofEpochMilli(original.timestamp).atZone(ZoneId.systemDefault())
+            val state = rememberDatePickerState(initialSelectedDateMillis = local.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+            DatePickerDialog(onDismissRequest = { dateBatch = null },
+                confirmButton = { MotionTextButton(enabled = !busy,onClick = {
+                    state.selectedDateMillis?.let { millis ->
+                        val chosen = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        val timestamp = chosen.atTime(local.toLocalTime()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        vm.setBatchDate(id,timestamp) { ok -> message(if(ok) "Fecha actualizada" else "No se pudo cambiar la fecha") }
+                    }
+                    dateBatch = null
+                }) { Text("Aceptar") } },
+                dismissButton = { MotionTextButton(onClick = { dateBatch = null }) { Text("Cancelar") } }
+            ) { DatePicker(state) }
         }
     }
     selected?.let { e ->
@@ -154,7 +190,7 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { MotionButton(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit, batchActions: (String) -> Unit) {
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     val pending = expenses.filterNot { it.paid }.sumOf { it.cents }
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
@@ -178,11 +214,11 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         item { AddButton(add) }
         item { MotionOutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras", fontSize = 18.sp, textAlign = TextAlign.Center) } }
         item { Text("Gastos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-        dailyExpenses(expenses, expanded, expand, edit, actions, includeToday = true)
+        dailyExpenses(expenses, expanded, expand, edit, actions, batchActions, includeToday = true)
     }
 }
 
-private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: String?, expand: (String?) -> Unit, edit: (Expense) -> Unit, actions: (Expense) -> Unit, includeToday: Boolean = false, expandAll: Boolean = false) {
+private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: String?, expand: (String?) -> Unit, edit: (Expense) -> Unit, actions: (Expense) -> Unit, batchActions: (String) -> Unit, includeToday: Boolean = false, expandAll: Boolean = false) {
     val today = LocalDate.now()
     val groups = expenses.groupBy { it.localDate() }.toMutableMap()
     if (includeToday) groups.putIfAbsent(today, emptyList())
@@ -190,14 +226,14 @@ private fun LazyListScope.dailyExpenses(expenses: List<Expense>, expanded: Strin
         val dayKey = date.toString()
         val open = expanded == dayKey || expandAll
         item(key = "day-$dayKey") {
-            DayGroup(date, today, entries, open, { expand(if(open) null else dayKey) }, edit, actions,
+            DayGroup(date, today, entries, open, { expand(if(open) null else dayKey) }, edit, actions, batchActions,
                 Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = tween(220)))
         }
     }
 }
 
 @Composable
-private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, open: Boolean, toggle: () -> Unit, edit: (Expense) -> Unit, actions: (Expense) -> Unit, modifier: Modifier = Modifier) {
+private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, open: Boolean, toggle: () -> Unit, edit: (Expense) -> Unit, actions: (Expense) -> Unit, batchActions: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
         val rotation by animateFloatAsState(if(open) 180f else 0f, animationSpec = tween(300, easing = FastOutSlowInEasing), label = "dayArrow")
@@ -231,36 +267,63 @@ private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, 
             Column(Modifier.fillMaxWidth().padding(start = 9.dp, top = 6.dp).drawBehind {
                 drawLine(railColor, Offset(0f,0f), Offset(0f,size.height), strokeWidth = 2.dp.toPx())
             }.padding(start = 12.dp, bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AnimatedDayEntries(entries, edit, actions)
+                AnimatedDayEntries(entries, edit, actions, batchActions)
             }
         }
     }
 }
 
 @Composable
-private fun AnimatedDayEntries(entries: List<Expense>, edit: (Expense) -> Unit, actions: (Expense) -> Unit) {
-    var previous by remember { mutableStateOf(entries) }
-    val currentIds = entries.mapTo(HashSet()) { it.id }
-    val visibleRows = entries.toMutableList().apply {
-        previous.forEachIndexed { index, expense ->
-            if(expense.id !in currentIds) add(index.coerceIn(0,size),expense)
+private fun AnimatedDayEntries(entries: List<Expense>, edit: (Expense) -> Unit, actions: (Expense) -> Unit, batchActions: (String) -> Unit) {
+    val groups = remember(entries) { groupExpenses(entries) }
+    if(groups.isEmpty()) Text("No hay gastos registrados para este día.", modifier = Modifier.padding(12.dp))
+    groups.forEach { group ->
+        key(group.key) {
+            if(group.batchId == null) ExpenseRow(group.entries.first(),edit,actions)
+            else ShoppingGroup(group,edit,actions,batchActions)
         }
     }
-    LaunchedEffect(entries) {
-        previous = visibleRows.toList()
-        delay(300)
-        previous = entries
-    }
-    if(visibleRows.isEmpty()) Text("No hay gastos registrados para este día.", modifier = Modifier.padding(12.dp))
-    visibleRows.forEach { expense ->
-        key(expense.id) {
-            val visible = expense.id in currentIds
-            AnimatedVisibility(
-                visible = visible,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(160)) + shrinkVertically(tween(240, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top)
-            ) {
-                ExpenseRow(expense, { if(visible) edit(it) }, { if(visible) actions(it) })
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShoppingGroup(group: ExpenseGroup, edit: (Expense) -> Unit, actions: (Expense) -> Unit, batchActions: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var open by rememberSaveable { mutableStateOf(false) }
+    val rotation by animateFloatAsState(if(open) 180f else 0f,tween(250),label = "listArrow")
+    val id = group.batchId ?: return
+    Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp,colors.primary.copy(alpha = 0.35f)),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
+        Column {
+            Column(Modifier.fillMaxWidth().combinedClickable(onClick = { open = !open },onLongClick = { batchActions(id) },onLongClickLabel = "Opciones de la lista").semantics { stateDescription = if(open) "Expandido" else "Contraído" }.padding(12.dp),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lista de compras",modifier = Modifier.weight(1f),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold)
+                    Canvas(Modifier.size(24.dp).rotate(rotation)) {
+                        val stroke = 2.4.dp.toPx()
+                        drawLine(colors.primary,Offset(size.width*.23f,size.height*.38f),Offset(size.width*.5f,size.height*.65f),strokeWidth = stroke,cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(colors.primary,Offset(size.width*.5f,size.height*.65f),Offset(size.width*.77f,size.height*.38f),strokeWidth = stroke,cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+                Text(Instant.ofEpochMilli(group.entries.first().timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")) + " · " + group.entries.size + if(group.entries.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
+                Text("Subtotal: " + animatedMoney(group.total),color = colors.primary,fontWeight = FontWeight.Bold,style = MaterialTheme.typography.titleLarge)
+                if(group.pending == 0L) Text("✓ Pagado",color = colors.primary)
+                else if(group.paid > 0L) Text("Pendiente: " + animatedMoney(group.pending),style = MaterialTheme.typography.bodyMedium)
+            }
+            AnimatedVisibility(open,enter = expandVertically(tween(280)) + fadeIn(tween(160)),exit = shrinkVertically(tween(220)) + fadeOut(tween(150))) {
+                Column(Modifier.padding(horizontal = 10.dp).padding(bottom = 10.dp)) {
+                    group.entries.forEach { expense ->
+                        key(expense.id) {
+                            HorizontalDivider(color = colors.outline.copy(alpha = 0.3f))
+                            Column(Modifier.fillMaxWidth().combinedClickable(onClick = { edit(expense) },onLongClick = { actions(expense) },onLongClickLabel = "Opciones del gasto").padding(vertical = 12.dp,horizontal = 4.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                val decoration = if(expense.paid) TextDecoration.LineThrough else TextDecoration.None
+                                Text(expense.description,fontSize = 18.sp,fontWeight = FontWeight.SemiBold,textDecoration = decoration)
+                                Text(Money.format(expense.cents),fontSize = 17.sp,fontWeight = FontWeight.Medium,textDecoration = decoration)
+                                if(expense.paid) Text("✓ Pagado",color = colors.primary,style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -294,7 +357,7 @@ private fun AnimatedDayEntries(entries: List<Expense>, edit: (Expense) -> Unit, 
     }
 }
 
-@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit) {
+@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, batchActions: (String) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     val filtered = expenses.filter { it.description.contains(search.trim(), ignoreCase = true) || it.category.contains(search.trim(), ignoreCase = true) }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
@@ -303,7 +366,7 @@ private fun AnimatedDayEntries(entries: List<Expense>, edit: (Expense) -> Unit, 
         item { AddButton(add) }
         if (filtered.isEmpty()) item { Text("No hay gastos para mostrar.") }
         if (search.isNotBlank()) items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions, Modifier.animateItem(fadeInSpec = tween(250), placementSpec = tween(300), fadeOutSpec = tween(250))) }
-        else dailyExpenses(filtered, expanded, expand, edit, actions)
+        else dailyExpenses(filtered, expanded, expand, edit, actions, batchActions)
     }
 }
 
@@ -350,8 +413,9 @@ private fun AnimatedDayEntries(entries: List<Expense>, edit: (Expense) -> Unit, 
         Text("Categoría (opcional)", fontSize = 18.sp)
         categories.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c, fontSize = 16.sp) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) } } }
         val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-        MotionOutlinedButton(onClick = { showDate = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
-        MotionButton(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) }
+        MotionOutlinedButton(onClick = { showDate = true }, enabled = !busy && expense?.batchId == null, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
+        if(expense?.batchId != null) Text("Para cambiar la fecha, mantené presionada la lista de compras.",style = MaterialTheme.typography.bodySmall)
+        MotionButton(onClick = { parsed?.let { onSave(Expense(expense?.id ?: 0, description.trim(), it, category, timestamp, expense?.paid ?: false, expense?.batchId)) } }, enabled = !busy && !voice.active && !voice.finishing && description.isNotBlank() && parsed != null, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text(if (busy) "Guardando…" else "Guardar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) }
         if (expense != null) MotionOutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Eliminar gasto", color = MaterialTheme.colorScheme.error) }
     }
     if (showDate) {

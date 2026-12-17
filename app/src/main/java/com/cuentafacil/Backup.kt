@@ -15,13 +15,13 @@ internal object BackupCodec {
     const val MAX_BYTES = 16 * 1024 * 1024
     fun encode(rows: List<Expense>): ByteArray {
         val array = JSONArray()
-        rows.forEach { e -> array.put(JSONObject().put("id",e.id).put("description",e.description).put("cents",e.cents).put("category",e.category).put("timestamp",e.timestamp).put("paid",e.paid)) }
-        return JSONObject().put("format","cuenta-facil").put("version",1).put("createdAt",System.currentTimeMillis()).put("expenses",array).toString(2).toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
+        rows.forEach { e -> array.put(JSONObject().put("id",e.id).put("description",e.description).put("cents",e.cents).put("category",e.category).put("timestamp",e.timestamp).put("paid",e.paid).put("batchId",e.batchId ?: JSONObject.NULL)) }
+        return JSONObject().put("format","cuenta-facil").put("version",2).put("createdAt",System.currentTimeMillis()).put("expenses",array).toString(2).toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
     }
     fun decode(bytes: ByteArray): BackupPreview {
         require(bytes.size <= MAX_BYTES)
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
-        require(root.getString("format") == "cuenta-facil" && root.getInt("version") == 1)
+        require(root.getString("format") == "cuenta-facil" && root.getInt("version") in 1..2)
         val array = root.getJSONArray("expenses")
         require(array.length() <= 100000)
         val ids = HashSet<Long>()
@@ -39,7 +39,12 @@ internal object BackupCodec {
             val timestamp = integer(o,"timestamp")
             val paid = o.get("paid") as? Boolean ?: error("paid")
             require(id > 0 && ids.add(id) && description.isNotBlank() && description.length <= 120 && category in setOf("Comida","Transporte","Salud","Servicios","Hogar","Otros") && cents in 1..999999999999L && timestamp in 0..253402300799999L)
-            Expense(id,description,cents,category,timestamp,paid)
+            val batchId = if(root.getInt("version") == 1 || o.isNull("batchId")) null else {
+                val value = o.get("batchId") as? String ?: error("batchId")
+                require(UUID.fromString(value).toString() == value)
+                value
+            }
+            Expense(id,description,cents,category,timestamp,paid,batchId)
         }
         return BackupPreview(rows,integer(root,"createdAt"))
     }
