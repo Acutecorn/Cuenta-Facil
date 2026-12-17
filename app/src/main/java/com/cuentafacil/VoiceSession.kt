@@ -203,7 +203,10 @@ internal fun VoiceControls(session: VoiceSession, start: () -> Unit, enabled: Bo
             }
         }
     } else {
-        MotionOutlinedButton(onClick = start,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(label,style = MaterialTheme.typography.titleMedium) }
+        if(compact) Button(onClick = start,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
+            AppGlyph("mic"); Spacer(Modifier.width(8.dp)); Text("Dictar",style = MaterialTheme.typography.titleMedium)
+        } else MotionOutlinedButton(onClick = start,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(label,style = MaterialTheme.typography.titleMedium) }
         if(session.status.isNotBlank()) Text(session.status)
     }
 }

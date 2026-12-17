@@ -7,6 +7,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
@@ -123,16 +124,30 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
             item(key = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
-                    Text("Lista de compras", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    MotionOutlinedButton(onClick = { focus.clearFocus(); showDate = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text("Fecha: " + date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),fontSize = 17.sp)
+                    Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp,vertical = 8.dp)) {
+                            Text("Lista de compras",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled,onClick = { focus.clearFocus(); showDate = true }).heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AppGlyph("calendar",tint = MaterialTheme.colorScheme.primary)
+                                Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),modifier = Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
+                                AppGlyph("right",tint = MaterialTheme.colorScheme.primary)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled,onClick = { showManual = !showManual }).heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Opciones",modifier = Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium,color = MaterialTheme.colorScheme.primary)
+                                AppGlyph(if(showManual) "up" else "down",tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
-                    if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (status.isNotBlank()) Text(if(largeFont && rows.isNotEmpty() && status.endsWith("Revisá los datos.")) "Revisá la lista." else status, style = MaterialTheme.typography.bodyMedium)
-                    if (voice.active && voice.transcript.isNotBlank()) Text(voice.transcript)
-                    MotionTextButton(onClick = { showManual = !showManual }, enabled = enabled) {
-                        Text(if(showManual) "Ocultar opciones" else "Más opciones")
-                    }
+                    if(processing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(status.isNotBlank() && (!status.endsWith("Revisá los datos.") || rows.isEmpty()))
+                        Text(status,style = MaterialTheme.typography.bodyMedium)
+                    if(rows.any { it.name.isBlank() || Money.parse(it.amount) == null })
+                        Text("Completá los productos y precios.",color = MaterialTheme.colorScheme.error,style = MaterialTheme.typography.bodyMedium)
+                    if(voice.active && voice.transcript.isNotBlank()) Text(voice.transcript)
                     AnimatedVisibility(showManual) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("Escribí una lista") }, modifier = Modifier.fillMaxWidth())
@@ -150,47 +165,68 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
             items(rows, key = { it.id }) { row ->
                 fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
                 var categoryOpen by remember { mutableStateOf(false) }
-                var editing by rememberSaveable { mutableStateOf(false) }
+                var editing by rememberSaveable { mutableStateOf(row.name.isBlank() || Money.parse(row.amount) == null) }
                 val valid = row.name.isNotBlank() && Money.parse(row.amount) != null
-                Card(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = tween(220), fadeOutSpec = tween(180)).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if(largeFont && valid && !editing) {
-                            Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(row.name,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
-                                Text(Money.format(Money.parse(row.amount)!!),style = MaterialTheme.typography.titleMedium)
-                            }
-                            MotionTextButton(onClick = { editing = true },enabled = enabled) { Text("Editar") }
-                        } else {
-                        OutlinedTextField(row.name, { edit(row.copy(name = it.take(120))) }, enabled = enabled, label = { Text("Producto") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
-                        if(largeFont && editing) MotionTextButton(onClick = { focus.clearFocus(); editing = false },enabled = enabled) { Text("Listo") }
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                MotionTextButton(onClick = { categoryOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                                    Text(row.category + " ▾", textAlign = TextAlign.Start)
+                fun remove() {
+                    val index = rows.indexOfFirst { it.id == row.id }
+                    if(index < 0) return
+                    val entry = rows[index]
+                    focus.clearFocus()
+                    rows = rows.filterNot { it.id == row.id }
+                    removalNotice.currentSnackbarData?.dismiss()
+                    scope.launch {
+                        val result = removalNotice.showSnackbar("Producto quitado","Deshacer",withDismissAction = true,duration = SnackbarDuration.Long)
+                        if(result == SnackbarResult.ActionPerformed && latestEnabled && rows.none { it.id == entry.id })
+                            rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) }
+                    }
+                }
+                val colors = MaterialTheme.colorScheme
+                Card(Modifier.animateItem(fadeInSpec = tween(180),placementSpec = tween(220),fadeOutSpec = tween(180)).fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
+                    Column(Modifier.padding(horizontal = 12.dp,vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if(valid && !editing) {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                                Text(row.name,modifier = Modifier.weight(1f).clickable(enabled = enabled,onClick = { editing = true }).padding(vertical = 8.dp),
+                                    style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
+                                IconButton(onClick = { remove() },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
+                                    AppGlyph("close",tint = if(enabled) colors.error else colors.onSurface.copy(alpha = 0.38f))
                                 }
-                                DropdownMenu(expanded = categoryOpen && enabled, onDismissRequest = { categoryOpen = false }) {
+                            }
+                            Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled,onClick = { editing = true }),shape = RoundedCornerShape(9.dp),
+                                color = colors.secondaryContainer,contentColor = colors.onSecondaryContainer) {
+                                Text(Money.format(Money.parse(row.amount)!!),modifier = Modifier.padding(horizontal = 12.dp,vertical = 7.dp),
+                                    style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            OutlinedTextField(row.name,{ edit(row.copy(name = it.take(120))) },enabled = enabled,label = { Text("Producto") },modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(row.amount,{ edit(row.copy(amount = it.take(24))) },enabled = enabled,label = { Text("Precio") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if(valid) editing = false }),
+                                singleLine = true,isError = Money.parse(row.amount) == null,modifier = Modifier.fillMaxWidth())
+                        }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.weight(1f)) {
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled,onClick = { categoryOpen = true }),
+                                    verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(row.category,style = MaterialTheme.typography.bodyMedium,color = colors.onSurfaceVariant,modifier = Modifier.weight(1f,fill = false))
+                                    AppGlyph("down",tint = colors.primary)
+                                }
+                                DropdownMenu(expanded = categoryOpen && enabled,onDismissRequest = { categoryOpen = false }) {
                                     batchCategories.forEach { category ->
                                         DropdownMenuItem(text = { Text(if(row.category == category) "✓ " + category else category) },
                                             onClick = { edit(row.copy(category = category)); categoryOpen = false })
                                     }
                                 }
                             }
-                            IconButton(onClick = {
-                                val index = rows.indexOfFirst { it.id == row.id }
-                                if(index >= 0) {
-                                    val entry = rows[index]
-                                    rows = rows.filterNot { it.id == row.id }
-                                    removalNotice.currentSnackbarData?.dismiss()
-                                    scope.launch {
-                                        val result = removalNotice.showSnackbar("Producto quitado", "Deshacer", withDismissAction = true, duration = SnackbarDuration.Long)
-                                        if(result == SnackbarResult.ActionPerformed && latestEnabled && rows.none { it.id == entry.id })
-                                            rows = rows.toMutableList().apply { add(index.coerceIn(0,size),entry) }
-                                    }
+                            if(valid && !editing) {
+                                IconButton(onClick = { editing = true },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Editar producto y precio" }) {
+                                    AppGlyph("edit",tint = if(enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f))
                                 }
-                            }, enabled = enabled, modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
-                                Text("×",fontSize = 24.sp,color = if(enabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                            } else {
+                                if(editing && valid) MotionTextButton(onClick = { focus.clearFocus(); editing = false },enabled = enabled) { Text("Listo") }
+                                IconButton(onClick = { remove() },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
+                                    AppGlyph("close",tint = if(enabled) colors.error else colors.onSurface.copy(alpha = 0.38f))
+                                }
                             }
                         }
                     }

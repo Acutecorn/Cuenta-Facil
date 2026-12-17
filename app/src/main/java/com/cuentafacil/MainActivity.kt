@@ -196,24 +196,70 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
-            if (largeFont) Column(verticalArrangement = Arrangement.spacedBy(0.dp)) { Text("Mis gastos",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold); MotionTextButton(onClick = backup, modifier = Modifier.align(Alignment.End)) { Text("Respaldo",style = MaterialTheme.typography.bodyMedium) } }
-            else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; MotionTextButton(onClick = backup) { Text("Respaldo") } }
-        }
-        if (backupState.failed || !backupState.configured) item { MotionOutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "Revisar respaldo" else if(expenses.isEmpty()) "Recuperar datos / Respaldo" else "Configurar respaldo", textAlign = TextAlign.Center) } }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Pendiente de pago", fontSize = if(largeFont) 14.sp else 17.sp)
-                    Text(animatedMoney(pending), fontSize = if(largeFont) 24.sp else 28.sp, fontWeight = FontWeight.Bold)
-                    HorizontalDivider()
-                    Text("Pagado: ${animatedMoney(paid)}", fontSize = if(largeFont) 14.sp else 17.sp)
-                    Text("Total registrado: ${animatedMoney(pending + paid)}", fontSize = if(largeFont) 14.sp else 16.sp)
+            Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp,vertical = 8.dp)) {
+                    Text("Mis gastos",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().clickable(onClick = backup).heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppGlyph("backup",tint = MaterialTheme.colorScheme.primary)
+                        Text("Respaldo",modifier = Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium,color = MaterialTheme.colorScheme.primary)
+                        AppGlyph("right",tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
-        item { AddButton(add) }
-        item { MotionOutlinedButton(onClick = batch, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras", fontSize = 18.sp, textAlign = TextAlign.Center) } }
-        item { Text("Gastos por día", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        if (backupState.failed || !backupState.configured) item { MotionOutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "Revisar respaldo" else if(expenses.isEmpty()) "Recuperar datos / Respaldo" else "Configurar respaldo", textAlign = TextAlign.Center) } }
+        item {
+            val colors = MaterialTheme.colorScheme
+            Card(colors = CardDefaults.cardColors(containerColor = colors.primaryContainer,contentColor = colors.onPrimaryContainer),
+                modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(if(largeFont) 12.dp else 16.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Pendiente de pago",modifier = Modifier.fillMaxWidth(),textAlign = TextAlign.Center,style = MaterialTheme.typography.bodyMedium)
+                    Text(animatedMoney(pending),modifier = Modifier.fillMaxWidth(),textAlign = TextAlign.Center,
+                        style = if(largeFont) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,fontWeight = FontWeight.Bold)
+                    HorizontalDivider(color = colors.onPrimaryContainer.copy(alpha = 0.22f))
+                    if(largeFont) {
+                        Text("Pagado",style = MaterialTheme.typography.bodySmall)
+                        Text(animatedMoney(paid),style = MaterialTheme.typography.bodyMedium,fontWeight = FontWeight.Medium)
+                        Text("Total registrado",style = MaterialTheme.typography.bodySmall)
+                        Text(animatedMoney(pending + paid),style = MaterialTheme.typography.bodyMedium,fontWeight = FontWeight.Medium)
+                    } else {
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Pagado",style = MaterialTheme.typography.bodySmall)
+                                Text(animatedMoney(paid),style = MaterialTheme.typography.bodyMedium,fontWeight = FontWeight.Medium)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Total registrado",style = MaterialTheme.typography.bodySmall)
+                                Text(animatedMoney(pending + paid),style = MaterialTheme.typography.bodyMedium,fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Button(onClick = add,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),shape = RoundedCornerShape(12.dp)) {
+                Text("+ Agregar gasto",style = MaterialTheme.typography.titleMedium,textAlign = TextAlign.Center)
+            }
+        }
+        item {
+            Button(onClick = batch,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
+                AppGlyph("mic")
+                Spacer(Modifier.width(8.dp))
+                Text("Dictar compras",style = MaterialTheme.typography.titleMedium,textAlign = TextAlign.Center)
+            }
+        }
+        item {
+            Surface(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(10.dp),color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(Modifier.padding(horizontal = 12.dp,vertical = 9.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppGlyph("calendar",tint = MaterialTheme.colorScheme.primary)
+                    Text("Gastos por día",modifier = Modifier.weight(1f),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         dailyExpenses(expenses, expanded, expand, edit, actions, batchActions, includeToday = true)
     }
 }
@@ -241,7 +287,7 @@ private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, 
             onClick = toggle,
             modifier = Modifier.fillMaxWidth().semantics { stateDescription = if(open) "Expandido" else "Contraído" },
             shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface),
             border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -250,12 +296,12 @@ private fun DayGroup(date: LocalDate, today: LocalDate, entries: List<Expense>, 
                     // Draw a real chevron rather than scaling a font glyph with system text size.
                     Canvas(Modifier.size(24.dp).rotate(rotation)) {
                         val stroke = 2.4.dp.toPx()
-                        drawLine(colors.onPrimaryContainer, Offset(size.width * 0.23f, size.height * 0.38f), Offset(size.width * 0.5f, size.height * 0.65f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawLine(colors.onPrimaryContainer, Offset(size.width * 0.5f, size.height * 0.65f), Offset(size.width * 0.77f, size.height * 0.38f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(colors.primary, Offset(size.width * 0.23f, size.height * 0.38f), Offset(size.width * 0.5f, size.height * 0.65f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(colors.primary, Offset(size.width * 0.5f, size.height * 0.65f), Offset(size.width * 0.77f, size.height * 0.38f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 }
                 Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " · ${entries.size} gastos", style = MaterialTheme.typography.bodyMedium)
-                Text("Pendiente: ${animatedMoney(entries.filterNot { it.paid }.sumOf { it.cents })}", fontWeight = FontWeight.SemiBold)
+                Text("Pendiente: " + animatedMoney(entries.filterNot { it.paid }.sumOf { it.cents }), color = colors.primary,fontWeight = FontWeight.SemiBold)
             }
         }
         AnimatedVisibility(

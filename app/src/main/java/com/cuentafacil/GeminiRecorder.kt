@@ -181,6 +181,9 @@ internal fun GeminiRecordingControls(recorder: GeminiRecorder,key: String,enable
         if(recorder.hasAudio) {
             MotionButton(onClick = { recorder.upload(scope,key) { latest(it) } },enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Reintentar audio") }
             MotionTextButton(onClick = recorder::discard) { Text("Descartar grabación") }
+         } else if(compact) Button(onClick = { start() },enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
+            AppGlyph("mic"); Spacer(Modifier.width(8.dp)); Text("Dictar",style = MaterialTheme.typography.titleMedium)
         } else MotionButton(onClick = { start() },enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("🎙 Dictar compras") }
         if(!compact || recorder.hasAudio || recorder.status.isNotBlank()) MotionTextButton(onClick = { recorder.discard(); onLocal() },enabled = enabled) { Text("Usar dictado normal") }
     }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.cuentafacil.geminitest"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.5.14-gemini.2"
+        versionCode = 26
+        versionName = "0.5.15-gemini.1"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
