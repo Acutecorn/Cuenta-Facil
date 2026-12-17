@@ -131,13 +131,13 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
         if(members.isNotEmpty()) {
             val allPaid = members.all { it.paid }
             AlertDialog(onDismissRequest = { selectedBatch = null }, title = { Text("Lista de compras") },
-                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                text = { Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(Money.format(members.sumOf { it.cents }))
                     MotionButton(onClick = {
                         selectedBatch = null
                         vm.setBatchPaid(id,!allPaid) { ok -> message(if(ok) "Lista actualizada" else "No se pudo actualizar la lista") }
-                    },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text(if(allPaid) "Marcar todo como pendiente" else "Marcar todo como pagado") }
-                    MotionOutlinedButton(onClick = { selectedBatch = null; dateBatch = id },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Cambiar fecha de la lista") }
+                    },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text(if(allPaid) "Todo pendiente" else "Todo pagado",textAlign = TextAlign.Center) }
+                    MotionOutlinedButton(onClick = { selectedBatch = null; dateBatch = id },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Cambiar fecha",textAlign = TextAlign.Center) }
                 } }, confirmButton = { MotionTextButton(onClick = { selectedBatch = null }) { Text("Cerrar") } })
         }
     }
@@ -196,18 +196,18 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val paid = expenses.filter { it.paid }.sumOf { it.cents }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
-            if (largeFont) Column { Heading("Mis gastos"); MotionTextButton(onClick = backup, modifier = Modifier.align(Alignment.End)) { Text("Respaldo") } }
+            if (largeFont) Column(verticalArrangement = Arrangement.spacedBy(0.dp)) { Text("Mis gastos",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold); MotionTextButton(onClick = backup, modifier = Modifier.align(Alignment.End)) { Text("Respaldo",style = MaterialTheme.typography.bodyMedium) } }
             else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Mis gastos") }; MotionTextButton(onClick = backup) { Text("Respaldo") } }
         }
         if (backupState.failed || !backupState.configured) item { MotionOutlinedButton(onClick = backup, modifier = Modifier.fillMaxWidth()) { Text(if(backupState.failed) "Revisar respaldo" else if(expenses.isEmpty()) "Recuperar datos / Respaldo" else "Configurar respaldo", textAlign = TextAlign.Center) } }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Pendiente de pago", fontSize = 17.sp)
-                    Text(animatedMoney(pending), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("Pendiente de pago", fontSize = if(largeFont) 14.sp else 17.sp)
+                    Text(animatedMoney(pending), fontSize = if(largeFont) 24.sp else 28.sp, fontWeight = FontWeight.Bold)
                     HorizontalDivider()
-                    Text("Pagado: ${animatedMoney(paid)}", fontSize = 17.sp)
-                    Text("Total registrado: ${animatedMoney(pending + paid)}", fontSize = 16.sp)
+                    Text("Pagado: ${animatedMoney(paid)}", fontSize = if(largeFont) 14.sp else 17.sp)
+                    Text("Total registrado: ${animatedMoney(pending + paid)}", fontSize = if(largeFont) 14.sp else 16.sp)
                 }
             }
         }

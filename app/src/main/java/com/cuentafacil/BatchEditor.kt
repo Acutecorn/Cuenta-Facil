@@ -101,6 +101,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
     val canSave = enabled && rows.isNotEmpty() && rows.all { it.name.isNotBlank() && Money.parse(it.amount) != null }
     val latestEnabled by rememberUpdatedState(enabled)
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
     val dictating = voice.active || voice.finishing || gemini.recording || gemini.processing
     if(showGeminiSettings) GeminiSettings(onDismiss = { showGeminiSettings = false }, onSaved = { geminiKey = it; localOnly = false; showGeminiSettings = false })
     if(showDate) {
@@ -122,15 +123,15 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
             item(key = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     MotionTextButton(onClick = onCancel, enabled = !busy) { Text("‹ Volver") }
-                    Text("Lista de compras", style = MaterialTheme.typography.headlineMedium)
+                    Text("Lista de compras", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     MotionOutlinedButton(onClick = { focus.clearFocus(); showDate = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text("Fecha: " + date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),fontSize = 17.sp)
                     }
                     if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (status.isNotBlank()) Text(status)
+                    if (status.isNotBlank()) Text(if(largeFont && rows.isNotEmpty() && status.endsWith("Revisá los datos.")) "Revisá la lista." else status, style = MaterialTheme.typography.bodyMedium)
                     if (voice.active && voice.transcript.isNotBlank()) Text(voice.transcript)
                     MotionTextButton(onClick = { showManual = !showManual }, enabled = enabled) {
-                        Text(if(showManual) "Ocultar opciones de texto" else "Escribir lista / Más opciones")
+                        Text(if(showManual) "Ocultar opciones" else "Más opciones")
                     }
                     AnimatedVisibility(showManual) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -149,10 +150,21 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
             items(rows, key = { it.id }) { row ->
                 fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
                 var categoryOpen by remember { mutableStateOf(false) }
-                Card(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = tween(220), fadeOutSpec = tween(180)).fillMaxWidth()) {
+                var editing by rememberSaveable { mutableStateOf(false) }
+                val valid = row.name.isNotBlank() && Money.parse(row.amount) != null
+                Card(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = tween(220), fadeOutSpec = tween(180)).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if(largeFont && valid && !editing) {
+                            Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(row.name,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
+                                Text(Money.format(Money.parse(row.amount)!!),style = MaterialTheme.typography.titleMedium)
+                            }
+                            MotionTextButton(onClick = { editing = true },enabled = enabled) { Text("Editar") }
+                        } else {
                         OutlinedTextField(row.name, { edit(row.copy(name = it.take(120))) }, enabled = enabled, label = { Text("Producto") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(row.amount, { edit(row.copy(amount = it.take(24))) }, enabled = enabled, label = { Text("Precio") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, isError = Money.parse(row.amount) == null, modifier = Modifier.fillMaxWidth())
+                        if(largeFont && editing) MotionTextButton(onClick = { focus.clearFocus(); editing = false },enabled = enabled) { Text("Listo") }
+                        }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(Modifier.weight(1f)) {
                                 MotionTextButton(onClick = { categoryOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
@@ -199,10 +211,10 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                     if(!dictating && rows.isNotEmpty()) {
                         Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer,contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp),horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Total de compras",style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
-                                Text(animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L }),style = MaterialTheme.typography.headlineMedium,fontWeight = FontWeight.Bold,textAlign = TextAlign.Center)
-                                Text(rows.size.toString() + if(rows.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
+                            Column(Modifier.fillMaxWidth().padding(if(largeFont) 6.dp else 10.dp),horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(if(largeFont) "Total · " + rows.size + if(rows.size == 1) " producto" else " productos" else "Total de compras",style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
+                                Text(animatedMoney(rows.sumOf { Money.parse(it.amount) ?: 0L }),style = if(largeFont) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,fontWeight = FontWeight.Bold,textAlign = TextAlign.Center)
+                                if(!largeFont) Text(rows.size.toString() + if(rows.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
                                 MotionButton(onClick = {
                                     focus.clearFocus()
                                     removalNotice.currentSnackbarData?.dismiss()
