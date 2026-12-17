@@ -17,12 +17,12 @@ import kotlin.math.roundToLong
 @Composable
 private fun Modifier.pressMotion(source: MutableInteractionSource, enabled: Boolean): Modifier {
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = if (enabled && pressed) 0.97f else 1f,
         animationSpec = tween(if (pressed) 90 else 150),
         label = "buttonPress"
     )
-    return graphicsLayer { scaleX = scale; scaleY = scale }
+    return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
 }
 
 @Composable
@@ -50,11 +50,13 @@ internal fun animatedMoney(cents: Long): String {
     LaunchedEffect(cents) {
         val from = displayed
         if(from != cents) {
-            Animatable(0f).animateTo(1f, animationSpec = tween(350)) {
-                displayed = if(value >= 1f) cents else (from.toDouble() + (cents.toDouble()-from.toDouble())*value.toDouble()).roundToLong()
+            // Quantize the display to at most ~10 updates rather than remeasure currency every frame.
+            repeat(9) { index ->
+                kotlinx.coroutines.delay(25)
+                displayed = (from.toDouble() + (cents.toDouble()-from.toDouble())*((index+1)/10.0)).roundToLong()
             }
             displayed = cents
         }
     }
-    return Money.format(displayed)
+    return remember(displayed) { Money.format(displayed) }
 }

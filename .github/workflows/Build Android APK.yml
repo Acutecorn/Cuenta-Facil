@@ -50,6 +50,19 @@ jobs:
       - name: Build APK
         run: gradle assembleDebug --stacktrace
 
+      - name: Build optimized performance APK
+        if: github.ref == 'refs/heads/gemini-test'
+        run: gradle assemblePerformance --stacktrace
+
+      - name: Upload optimized APK
+        if: github.ref == 'refs/heads/gemini-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuentaFacil-performance
+          path: app/build/outputs/apk/performance/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -64,10 +77,12 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          for APK in app/build/outputs/apk/debug/*.apk; do
+          for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/performance/*.apk; do
+            [ -f "$APK" ] || continue
+            VARIANT="$(basename "$(dirname "$APK")")
             curl --fail --silent --show-error \
               -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
               -F "chat_id=${CHAT_ID}" \
-              -F "document=@${APK};filename=CuentaFacil-${GITHUB_REF_NAME}-${GITHUB_RUN_NUMBER}.apk" \
-              -F "caption=CuentaFacil | Branch: ${GITHUB_REF_NAME} | Build: #${GITHUB_RUN_NUMBER}"
+              -F "document=@${APK};filename=CuentaFacil-${GITHUB_REF_NAME}-${VARIANT}-${GITHUB_RUN_NUMBER}.apk" \
+              -F "caption=CuentaFacil | Branch: ${GITHUB_REF_NAME} | ${VARIANT} | Build: #${GITHUB_RUN_NUMBER}"
           done

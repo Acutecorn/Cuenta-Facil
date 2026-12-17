@@ -11,11 +11,22 @@ android {
         applicationId = "com.cuentafacil.geminitest"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.5.15-gemini.1"
+        versionCode = 27
+        versionName = "0.5.16-gemini.1"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
+    buildTypes {
+        create("performance") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),"proguard-rules.pro")
+        }
+    }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
