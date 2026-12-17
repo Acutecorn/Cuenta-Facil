@@ -72,6 +72,7 @@ jobs:
           if-no-files-found: error
 
       - name: Send APK to Telegram
+        id: telegram_delivery
         if: success() && (github.ref == 'refs/heads/dev-2' || github.ref == 'refs/heads/gemini-test')
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -87,3 +88,23 @@ jobs:
               -F "document=@${APK};filename=CuentaFacil-${GITHUB_REF_NAME}-${VARIANT}-${GITHUB_RUN_NUMBER}.apk" \
               -F "caption=CuentaFacil | Branch: ${GITHUB_REF_NAME} | ${VARIANT} | Build: #${GITHUB_RUN_NUMBER}"
           done
+
+      - name: Notify Telegram on failure
+        if: failure() && github.ref == 'refs/heads/gemini-test'
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DELIVERY_OUTCOME: ${{ steps.telegram_delivery.outcome }}
+        run: |
+          if [ "$DELIVERY_OUTCOME" = "failure" ]; then
+            STATUS="APK built, but Telegram delivery failed."
+          else
+            STATUS="Build or validation failed."
+          fi
+          MESSAGE=$(printf '%s\n%s\nBranch: %s\nBuild: #%s (attempt %s)\n%s/%s/actions/runs/%s' \
+            "Cuenta Fácil — FAILED" "$STATUS" "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          curl --fail --silent --show-error \
+            -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=${MESSAGE}"
