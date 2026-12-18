@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -497,13 +499,50 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
 @Composable private fun Summary(modifier: Modifier, expenses: List<Expense>) {
     var offset by rememberSaveable { mutableIntStateOf(0) }
     val month = YearMonth.now().plusMonths(offset.toLong())
-    val current = expenses.filter { YearMonth.from(it.localDate()) == month }
-    val total = current.sumOf { it.cents }
+    val current = remember(expenses, month) { expenses.filter { YearMonth.from(it.localDate()) == month } }
+    val total = remember(current) { current.sumOf { it.cents } }
+    var frequencies by remember(current) { mutableStateOf<List<ProductFrequency>?>(null) }
+    LaunchedEffect(current) {
+        frequencies = withContext(Dispatchers.Default) { productFrequencies(current) }
+    }
+    val products = frequencies
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Heading("Resumen") }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { MotionOutlinedButton(onClick = { offset-- }) { Text("‹", fontSize = 22.sp) }; Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)).replaceFirstChar { it.uppercase(locale) }, fontWeight = FontWeight.Bold); MotionOutlinedButton(onClick = { offset++ }) { Text("›", fontSize = 22.sp) } } }
         item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Total del mes"); Text(animatedMoney(total), fontSize = 32.sp, fontWeight = FontWeight.Bold); Text("Pendiente: ${animatedMoney(current.filterNot { it.paid }.sumOf { it.cents })}"); Text("Pagado: ${animatedMoney(current.filter { it.paid }.sumOf { it.cents })}"); Text("${current.size} gastos registrados") } } }
         item { Text("Gastos por categoría", style = MaterialTheme.typography.titleLarge) }
         items(categories) { category -> val value = current.filter { it.category == category }.sumOf { it.cents }; Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category, fontSize = 17.sp); Text(Money.format(value), fontWeight = FontWeight.Medium) }; LinearProgressIndicator(progress = { if (total == 0L) 0f else (value.toDouble() / total).toFloat() }, modifier = Modifier.fillMaxWidth().height(10.dp)) } }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Compras por producto", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Cada registro cuenta como una compra. Se agrupan nombres similares.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        when {
+            current.isEmpty() -> item { Text("No hay compras en este mes.", style = MaterialTheme.typography.bodyMedium) }
+            products == null -> item { Text("Calculando compras…", style = MaterialTheme.typography.bodyMedium) }
+            else -> items(products, key = { "product-" + it.key }) { product -> ProductFrequencyRow(product) }
+        }
+    }
+}
+
+@Composable private fun ProductFrequencyRow(product: ProductFrequency) {
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
+    val count = if (product.count == 1) "1 compra" else "${product.count} compras"
+    val spent = remember(product.totalCents) { Money.format(product.totalCents) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (largeFont) {
+                Text(product.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(count, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    Text(product.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("Total: $spent", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
