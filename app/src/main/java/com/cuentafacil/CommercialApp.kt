@@ -93,7 +93,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
         paymentAmount = ""
         method = "Efectivo"
         draft = emptyList()
-        autoDictate = false
+        autoDictate = id != null
         if(type == "fiado" && id == null) { pickerPurpose = "sale"; screen = "picker" }
         else screen = "products"
     }
@@ -102,6 +102,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
         saleCustomer = id
         paymentAmount = ""
         method = "Efectivo"
+        autoDictate = id != null
         if(id == null) { pickerPurpose = "payment"; screen = "picker" }
         else screen = "payment"
     }
@@ -213,7 +214,14 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                     "payment" -> {
                         val balance = balances[saleCustomer] ?: 0L
                         val amount = Money.parse(paymentAmount)
+                        var paymentVoiceStarted by rememberSaveable { mutableStateOf(false) }
+                        val (paymentVoice,startPaymentVoice) = rememberVoiceSession(autoStart = autoDictate && !paymentVoiceStarted) { spoken ->
+                            val parsed = Money.parse(spoken) ?: BatchParser.parse("cobro " + spoken).mapNotNull { it.cents }.singleOrNull()
+                            if(parsed != null) paymentAmount = Money.edit(parsed) else message("No se reconoció el monto. Ingresalo manualmente.")
+                        }
+                        LaunchedEffect(Unit) { paymentVoiceStarted = true }
                         CommercialPage("Registrar cobro",::back) {
+                            VoiceControls(paymentVoice,startPaymentVoice,!busy,"Dictar monto",compact = true)
                             BalancePanel(selectedSaleCustomer?.name ?: "Cliente",balance) { Text("Deuda actual",style = MaterialTheme.typography.bodyMedium) }
                             MoneyField(paymentAmount,{ paymentAmount = it },"Monto recibido",busy)
                             MotionOutlinedButton(onClick = { paymentAmount = Money.edit(balance) },enabled = balance > 0 && !busy,modifier = Modifier.fillMaxWidth()) { Text("Pagar toda la deuda") }
@@ -224,7 +232,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                     val id = saleCustomer ?: return@MotionButton
                                     val p = CommercialPayment(customerId = id,timestamp = System.currentTimeMillis(),cents = amount ?: return@MotionButton,method = method)
                                     vm.savePayment(p) { ok -> if(ok) finish(); message(if(ok) "Cobro registrado" else "No se pudo registrar el cobro") }
-                                },enabled = !busy && amount != null && amount in 1L..balance && saleCustomer != null,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Confirmar pago") }
+                                },enabled = !busy && !paymentVoice.active && !paymentVoice.finishing && amount != null && amount in 1L..balance && saleCustomer != null,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Confirmar pago") }
                             }
                         }
                     }
@@ -311,15 +319,16 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                     AmountLine("Cobrado hoy",dailySales.sumOf { it.received }+dailyPayments.sumOf { it.cents })
                                     AmountLine("Fiado hoy",dailySales.sumOf { it.credit },debtColor())
                                 } }
-                                item { CommercialAction("Registrar venta",{ startSale("paid") },busy) }
-                                item { CommercialAction("Registrar fiado",{ startSale("fiado") },busy,secondary = true,amber = true) }
-                                item { CommercialAction("Registrar cobro",{ startPayment() },busy,secondary = true) }
+
+
+
                                 item {
                                     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                                         Text("Clientes con deuda",modifier = Modifier.weight(1f),fontWeight = FontWeight.Bold,style = MaterialTheme.typography.titleMedium)
                                         MotionTextButton(onClick = { tab = "Clientes" }) { Text("Ver todos") }
                                     }
                                 }
+                                item { CommercialAction("+ Agregar un cliente nuevo",{ editingCustomer = null; customerReturn = ""; screen = "customer" },busy) }
                                 if(debtors.isEmpty()) item { Text("No hay clientes con deuda.") }
                                 items(debtors.take(10),key = { it.id },contentType = { "customer" }) { c -> CustomerCard(c,balances[c.id] ?: 0L) { openAccount(c.id) } }
                             }

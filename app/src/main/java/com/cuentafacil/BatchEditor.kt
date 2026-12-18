@@ -28,6 +28,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -170,6 +173,17 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                 fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
                 var categoryOpen by remember { mutableStateOf(false) }
                 var editing by rememberSaveable { mutableStateOf(row.name.isBlank() || Money.parse(row.amount) == null) }
+                var target by remember { mutableStateOf("") }
+                val nameFocus = remember { FocusRequester() }
+                val priceFocus = remember { FocusRequester() }
+                val keyboard = LocalSoftwareKeyboardController.current
+                LaunchedEffect(editing,target) {
+                    if(commercial && editing && target.isNotEmpty()) {
+                        if(target == "name") nameFocus.requestFocus() else priceFocus.requestFocus()
+                        keyboard?.show()
+                        target = ""
+                    }
+                }
                 val parsedAmount = remember(row.amount) { Money.parse(row.amount) }
                 val valid = row.name.isNotBlank() && parsedAmount != null
                 fun remove() {
@@ -191,26 +205,26 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                     Column(Modifier.padding(horizontal = 12.dp,vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         if(valid && !editing) {
                             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                                Text(row.name,modifier = Modifier.weight(1f).clickable(enabled = enabled,onClick = { editing = true }).padding(vertical = 8.dp),
+                                Text(row.name,modifier = Modifier.weight(1f).clickable(enabled = enabled,onClick = { target = "name"; editing = true }).padding(vertical = 8.dp),
                                     style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
-                                IconButton(onClick = { remove() },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
+                                if(commercial) MotionTextButton(onClick = { remove() },enabled = enabled) { Text("Borrar",color = colors.error) } else IconButton(onClick = { remove() },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
                                     AppGlyph("close",tint = if(enabled) colors.error else colors.onSurface.copy(alpha = 0.38f))
                                 }
                             }
-                            Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled,onClick = { editing = true }),shape = RoundedCornerShape(9.dp),
+                            Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled,onClick = { target = "price"; editing = true }),shape = RoundedCornerShape(9.dp),
                                 color = colors.secondaryContainer,contentColor = colors.onSecondaryContainer) {
                                 Text(remember(parsedAmount) { Money.format(parsedAmount!!) },modifier = Modifier.padding(horizontal = 12.dp,vertical = 7.dp),
                                     style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
                             }
                         } else {
-                            OutlinedTextField(row.name,{ edit(row.copy(name = it.take(120))) },enabled = enabled,label = { Text("Producto") },modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(row.name,{ edit(row.copy(name = it.take(120))) },enabled = enabled,label = { Text("Producto") },modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),singleLine = commercial,keyboardOptions = if(commercial) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if(valid) editing = false }))
                             OutlinedTextField(row.amount,{ edit(row.copy(amount = it.take(24))) },enabled = enabled,label = { Text("Precio") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if(valid) editing = false }),
-                                singleLine = true,isError = parsedAmount == null,modifier = Modifier.fillMaxWidth())
+                                singleLine = true,isError = parsedAmount == null,modifier = Modifier.fillMaxWidth().focusRequester(priceFocus))
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f)) {
+                            if(commercial) Spacer(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
                                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled,onClick = { categoryOpen = true }),
                                     verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(row.category,style = MaterialTheme.typography.bodyMedium,color = colors.onSurfaceVariant,modifier = Modifier.weight(1f,fill = false))
@@ -224,12 +238,12 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                                 }
                             }
                             if(valid && !editing) {
-                                IconButton(onClick = { editing = true },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Editar producto y precio" }) {
+                                if(commercial) MotionTextButton(onClick = { target = "name"; editing = true },enabled = enabled) { Text("Editar") } else IconButton(onClick = { editing = true },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Editar producto y precio" }) {
                                     AppGlyph("edit",tint = if(enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f))
                                 }
                             } else {
                                 if(editing && valid) MotionTextButton(onClick = { focus.clearFocus(); editing = false },enabled = enabled) { Text("Listo") }
-                                IconButton(onClick = { remove() },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
+                                if(commercial) MotionTextButton(onClick = { remove() },enabled = enabled) { Text("Borrar",color = colors.error) } else IconButton(onClick = { remove() },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Quitar producto" }) {
                                     AppGlyph("close",tint = if(enabled) colors.error else colors.onSurface.copy(alpha = 0.38f))
                                 }
                             }
