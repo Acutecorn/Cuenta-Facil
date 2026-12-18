@@ -32,4 +32,20 @@ class CommercialLedgerTest {
         val p = CommercialPayment(customerId = customer.id,timestamp = 2000,cents = 100,method = "Efectivo")
         CommercialLedger().saveCustomer(customer).addSale(sale(0)).addPayment(p).addPayment(p)
     }
+    @Test fun editFiadoAndPayment() {
+        val s = sale(0)
+        val p = CommercialPayment(customerId = customer.id,timestamp = 2000,cents = 100000,method = "Efectivo")
+        val ledger = CommercialLedger().saveCustomer(customer).addSale(s).addPayment(p)
+        val edited = ledger.replaceSale(s.copy(products = listOf(SaleProduct("Pan",300000))))
+        assertEquals(200000L,edited.outstanding)
+        assertEquals(1,edited.sales.size)
+        val next = edited.replacePayment(p.copy(cents = 200000))
+        assertEquals(100000L,next.outstanding)
+        assertEquals(1,next.payments.size)
+    }
+    @Test(expected = IllegalArgumentException::class) fun editCannotLeaveNegativeDebt() {
+        val s = sale(0)
+        val ledger = CommercialLedger().saveCustomer(customer).addSale(s).addPayment(CommercialPayment(customerId = customer.id,timestamp = 2000,cents = 100000,method = "Efectivo"))
+        ledger.replaceSale(s.copy(received = s.total))
+    }
 }

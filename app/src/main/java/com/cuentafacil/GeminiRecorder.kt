@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -132,7 +133,7 @@ internal fun GeminiSettings(onDismiss: ()->Unit,onSaved: (String)->Unit) {
         title = { Text("Configurar Gemini (prueba)") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Usá una clave de Google AI Studio de un proyecto sin facturación. El audio se envía a Google al terminar el dictado; Google puede usarlo para mejorar sus servicios.")
-            OutlinedTextField(input,{ input = it.take(512) },label = { Text("Clave API") },singleLine = true,visualTransformation = PasswordVisualTransformation(),keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(input,{ input = it.take(512) },label = { Text("Clave API") },singleLine = true,visualTransformation = PasswordVisualTransformation(),keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,imeAction = ImeAction.Done),modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Checkbox(checked = confirmed,onCheckedChange = { confirmed = it })
                 Text("Confirmo que el proyecto no tiene facturación y acepto el envío de audio.")

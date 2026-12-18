@@ -437,7 +437,7 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
     var openBatch by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Heading("Historial") }
-        item { OutlinedTextField(search, { search = it }, label = { Text("Buscar gasto") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+        item { OutlinedTextField(search, { search = it }, label = { Text("Buscar gasto") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { AddButton(add) }
         if (filtered.isEmpty()) item { Text("No hay gastos para mostrar.") }
         if (search.isNotBlank()) items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions, Modifier.animateItem(fadeInSpec = tween(250), placementSpec = null, fadeOutSpec = tween(120))) }
@@ -471,7 +471,7 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
             if (voiceMessage.isNotBlank()) Text(voiceMessage, fontSize = 15.sp)
         }
         Text("¿Qué compraste?", fontSize = 19.sp, fontWeight = FontWeight.Medium)
-        OutlinedTextField(description, { if (it.length <= 120) description = it }, placeholder = { Text("Ej: Pan, leche, carne") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(description, { if (it.length <= 120) description = it }, placeholder = { Text("Ej: Pan, leche, carne") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         if (expense == null && suggestions.isNotEmpty()) {
             Text("Compras frecuentes", fontSize = 17.sp, fontWeight = FontWeight.Medium)
             suggestions.forEach { suggestion ->

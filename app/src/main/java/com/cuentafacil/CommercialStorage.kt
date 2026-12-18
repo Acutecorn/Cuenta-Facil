@@ -128,8 +128,8 @@ internal class CommercialViewModel(app: Application): AndroidViewModel(app) {
         }
     }
     fun saveCustomer(c: Customer,result: (Boolean)->Unit) = change(result) { it.saveCustomer(c) }
-    fun saveSale(s: CommercialSale,result: (Boolean)->Unit) = change(result) { it.addSale(s) }
-    fun savePayment(p: CommercialPayment,result: (Boolean)->Unit) = change(result) { it.addPayment(p) }
+    fun saveSale(s: CommercialSale,result: (Boolean)->Unit) = change(result) { if(it.sales.any { old -> old.id == s.id }) it.replaceSale(s) else it.addSale(s) }
+    fun savePayment(p: CommercialPayment,result: (Boolean)->Unit) = change(result) { if(it.payments.any { old -> old.id == p.id }) it.replacePayment(p) else it.addPayment(p) }
     fun export(uri: Uri,result: (Boolean)->Unit) = operation(result) {
         check(_ready.value)
         val resolver = getApplication<Application>().contentResolver

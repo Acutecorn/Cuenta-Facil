@@ -10,6 +10,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +74,8 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     var customerId by rememberSaveable { mutableStateOf<String?>(null) }
     var saleCustomer by rememberSaveable { mutableStateOf<String?>(null) }
     var saleType by rememberSaveable { mutableStateOf("paid") }
+    var editSaleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editPaymentId by rememberSaveable { mutableStateOf<String?>(null) }
     var saleReturn by rememberSaveable { mutableStateOf("") }
     var paymentAmount by rememberSaveable { mutableStateOf("") }
     var method by rememberSaveable { mutableStateOf("Efectivo") }
@@ -87,6 +92,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     val history = remember(ledger) { ledger.sales.asReversed().flatMap { sale -> sale.products.map { Expense(description = it.description,cents = it.cents,category = "Otros",timestamp = sale.timestamp) } } }
     fun openAccount(id: String) { customerId = id; screen = "account" }
     fun startSale(type: String,id: String? = null) {
+        editSaleId = null; editPaymentId = null
         saleReturn = screen
         saleCustomer = id
         saleType = type
@@ -98,6 +104,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
         else screen = "products"
     }
     fun startPayment(id: String? = null) {
+        editSaleId = null; editPaymentId = null
         saleReturn = screen
         saleCustomer = id
         paymentAmount = ""
@@ -106,7 +113,18 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
         if(id == null) { pickerPurpose = "payment"; screen = "picker" }
         else screen = "payment"
     }
-    fun finish() { screen = saleReturn; draft = emptyList(); paymentAmount = ""; autoDictate = false }
+    fun editMovement(m: Movement) {
+        if(busy) return
+        saleReturn = screen; autoDictate = false; editSaleId = m.sale?.id; editPaymentId = m.payment?.id
+        m.sale?.let { s ->
+            saleCustomer = s.customerId; saleType = if(s.credit == 0L) "paid" else if(s.received == 0L) "fiado" else "partial"
+            paymentAmount = Money.edit(s.received); method = s.method
+            draft = s.products.map { Expense(description = it.description,cents = it.cents,category = "Otros",timestamp = s.timestamp) }
+            screen = "products"
+        }
+        m.payment?.let { p -> saleCustomer = p.customerId; paymentAmount = Money.edit(p.cents); method = p.method; screen = "payment" }
+    }
+    fun finish() { editSaleId = null; editPaymentId = null; screen = saleReturn; draft = emptyList(); paymentAmount = ""; autoDictate = false }
     fun back() {
         if(busy) return
         when(screen) {
@@ -158,14 +176,15 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                         val received = when(saleType) { "paid" -> total; "partial" -> partial ?: 0L; else -> 0L }
                         val valid = total > 0 && received in 0..total && (saleType != "partial" || (received > 0 && received < total)) &&
                             (saleType == "paid" || selectedSaleCustomer?.archived == false)
-                        CommercialPage("Confirmar venta",::back) {
+                        CommercialPage(if(editSaleId != null) "Editar venta" else "Confirmar venta",::back) {
                             Card(Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
                                 Column(Modifier.padding(12.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(selectedSaleCustomer?.name ?: "Sin cliente",style = MaterialTheme.typography.titleMedium)
                                     MotionOutlinedButton(onClick = { pickerPurpose = "confirm"; screen = "picker" },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Elegir cliente") }
                                     if(saleType == "paid" && saleCustomer != null) MotionTextButton(onClick = { saleCustomer = null },enabled = !busy) { Text("Sin cliente") }
                                     Text(draft.size.toString()+" productos")
-                                    draft.forEach { Text(it.description+" · "+Money.format(it.cents),style = MaterialTheme.typography.bodyMedium) }
+                                    draft.forEach { Text(it.description+" · "+Money.format(it.cents),style = MaterialTheme.typography.bodyMedium,modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { autoDictate = false; screen = "products" }.padding(vertical = 8.dp)) }
+                                    MotionOutlinedButton(onClick = { autoDictate = false; screen = "products" },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Editar productos y precios") }
                                 }
                             }
                             Text("Tipo de venta",fontWeight = FontWeight.Bold)
@@ -186,13 +205,14 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                             BalancePanel("Total de la venta",total) {
                                 AmountLine("Cobrado",received)
                                 AmountLine("Fiado",(total-received).coerceAtLeast(0),debtColor())
-                                if(saleType != "paid" && saleCustomer != null) AmountLine("Nueva deuda",(balances[saleCustomer] ?: 0L)+(total-received).coerceAtLeast(0),debtColor())
+                                if(saleType != "paid" && saleCustomer != null) AmountLine("Nueva deuda",(balances[saleCustomer] ?: 0L)-(ledger.sales.find { it.id == editSaleId && it.customerId == saleCustomer }?.credit ?: 0L)+(total-received).coerceAtLeast(0),debtColor())
                                 MotionButton(onClick = {
                                     val sale = CommercialSale(customerId = saleCustomer,timestamp = draft.first().timestamp,
                                         products = draft.map { SaleProduct(it.description,it.cents) },received = received,method = method)
-                                    vm.saveSale(sale) { ok -> if(ok) finish(); message(if(ok) "Venta registrada" else "No se pudo registrar la venta") }
+                                    val old = ledger.sales.find { it.id == editSaleId }
+                                    vm.saveSale(if(old == null) sale else sale.copy(id = old.id)) { ok -> if(ok) finish(); message(if(ok) "Venta guardada" else "No se pudo guardar. Revisá los cobros y la deuda del cliente.") }
                                 },enabled = valid && !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                                    Text(when(saleType) { "fiado" -> "Guardar fiado"; "partial" -> "Guardar venta y deuda"; else -> "Guardar venta" },textAlign = TextAlign.Center)
+                                    Text(if(editSaleId != null) "Guardar cambios" else when(saleType) { "fiado" -> "Guardar fiado"; "partial" -> "Guardar venta y deuda"; else -> "Guardar venta" },textAlign = TextAlign.Center)
                                 }
                             }
                         }
@@ -212,7 +232,8 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                         }; message(if(ok) "Cliente guardado" else "No se pudo guardar el cliente") }
                     }
                     "payment" -> {
-                        val balance = balances[saleCustomer] ?: 0L
+                        val oldPayment = ledger.payments.find { it.id == editPaymentId }
+                        val balance = (balances[saleCustomer] ?: 0L) + (oldPayment?.cents ?: 0L)
                         val amount = Money.parse(paymentAmount)
                         var paymentVoiceStarted by rememberSaveable { mutableStateOf(false) }
                         val (paymentVoice,startPaymentVoice) = rememberVoiceSession(autoStart = autoDictate && !paymentVoiceStarted) { spoken ->
@@ -220,7 +241,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                             if(parsed != null) paymentAmount = Money.edit(parsed) else message("No se reconoció el monto. Ingresalo manualmente.")
                         }
                         LaunchedEffect(Unit) { paymentVoiceStarted = true }
-                        CommercialPage("Registrar cobro",::back) {
+                        CommercialPage(if(oldPayment != null) "Editar cobro" else "Registrar cobro",::back) {
                             VoiceControls(paymentVoice,startPaymentVoice,!busy,"Dictar monto",compact = true)
                             BalancePanel(selectedSaleCustomer?.name ?: "Cliente",balance) { Text("Deuda actual",style = MaterialTheme.typography.bodyMedium) }
                             MoneyField(paymentAmount,{ paymentAmount = it },"Monto recibido",busy)
@@ -231,8 +252,8 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                 MotionButton(onClick = {
                                     val id = saleCustomer ?: return@MotionButton
                                     val p = CommercialPayment(customerId = id,timestamp = System.currentTimeMillis(),cents = amount ?: return@MotionButton,method = method)
-                                    vm.savePayment(p) { ok -> if(ok) finish(); message(if(ok) "Cobro registrado" else "No se pudo registrar el cobro") }
-                                },enabled = !busy && !paymentVoice.active && !paymentVoice.finishing && amount != null && amount in 1L..balance && saleCustomer != null,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Confirmar pago") }
+                                    vm.savePayment(if(oldPayment == null) p else p.copy(id = oldPayment.id,timestamp = oldPayment.timestamp)) { ok -> if(ok) finish(); message(if(ok) "Cobro guardado" else "No se pudo guardar. Revisá el monto y la deuda.") }
+                                },enabled = !busy && !paymentVoice.active && !paymentVoice.finishing && amount != null && amount in 1L..balance && saleCustomer != null,modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if(oldPayment != null) "Guardar cambios" else "Confirmar pago") }
                             }
                         }
                     }
@@ -277,7 +298,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                 },modifier = Modifier.fillMaxWidth()) { Text("Compartir cuenta") }
                             }
                             item { SectionLabel("Movimientos") }
-                            commercialMovementItems(movements,emptyMap())
+                            commercialMovementItems(movements,emptyMap(),::editMovement)
                         }
                     } else Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) { Text("Cliente no encontrado") }
                     "backup" -> CommercialPage("Respaldo comercial",::back) {
@@ -295,7 +316,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),contentPadding = PaddingValues(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item { SectionLabel("Movimientos") }
                                 if(all.isEmpty()) item { Text("Todavía no hay movimientos.") }
-                                commercialMovementItems(all,names)
+                                commercialMovementItems(all,names,::editMovement)
                             }
                         }
                         "Resumen" -> CommercialSummary(ledger) { tab = "Inicio" }
@@ -381,7 +402,8 @@ private fun CommercialPage(title: String,back: ()->Unit,content: @Composable Col
     }
 }
 @Composable private fun MoneyField(value: String,change: (String)->Unit,label: String,busy: Boolean) {
-    OutlinedTextField(value,{ change(it.take(24)) },modifier = Modifier.fillMaxWidth(),label = { Text(label) },enabled = !busy,singleLine = true,keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    val focus = LocalFocusManager.current
+    OutlinedTextField(value,{ change(it.take(24)) },modifier = Modifier.fillMaxWidth(),label = { Text(label) },enabled = !busy,singleLine = true,keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
 }
 @Composable private fun PaymentMethods(method: String,change: (String)->Unit,busy: Boolean) {
     Text("Forma de pago",fontWeight = FontWeight.Medium)
@@ -406,6 +428,7 @@ private fun CommercialPage(title: String,back: ()->Unit,content: @Composable Col
     }
 }
 @Composable private fun CustomerDirectory(customers: List<Customer>,balances: Map<String,Long>,onlyDebt: Boolean = false,pick: Boolean = false,busy: Boolean,back: ()->Unit,add: ()->Unit,select: (String)->Unit) {
+    val focus = LocalFocusManager.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("Todos") }
     val matches = remember(customers,balances,query,filter,onlyDebt,pick) {
@@ -416,7 +439,7 @@ private fun CommercialPage(title: String,back: ()->Unit,content: @Composable Col
         item { MotionTextButton(back,enabled = !busy) { Text("‹ Volver") } }
         item { SectionLabel(if(pick) "Elegir cliente" else "Clientes") }
         if(!onlyDebt) item { CommercialAction("+ Nuevo cliente",add,busy) }
-        item { OutlinedTextField(query,{ query = it },modifier = Modifier.fillMaxWidth(),label = { Text("Buscar cliente") },singleLine = true) }
+        item { OutlinedTextField(query,{ query = it },modifier = Modifier.fillMaxWidth(),label = { Text("Buscar cliente") },singleLine = true,keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() })) }
         if(!onlyDebt && !pick) item {
             var open by remember { mutableStateOf(false) }
             Box {
@@ -431,14 +454,15 @@ private fun CommercialPage(title: String,back: ()->Unit,content: @Composable Col
     }
 }
 @Composable private fun CustomerEditor(original: Customer?,busy: Boolean,back: ()->Unit,save: (Customer)->Unit) {
+    val focus = LocalFocusManager.current
     var name by rememberSaveable { mutableStateOf(original?.name ?: "") }
     var phone by rememberSaveable { mutableStateOf(original?.phone ?: "") }
     var notes by rememberSaveable { mutableStateOf(original?.notes ?: "") }
     var archived by rememberSaveable { mutableStateOf(original?.archived ?: false) }
     CommercialPage(if(original == null) "Nuevo cliente" else "Editar cliente",back) {
-        OutlinedTextField(name,{ name = it.take(120) },label = { Text("Nombre") },modifier = Modifier.fillMaxWidth(),enabled = !busy)
-        OutlinedTextField(phone,{ phone = it.take(80) },label = { Text("Teléfono (opcional)") },modifier = Modifier.fillMaxWidth(),enabled = !busy,keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        OutlinedTextField(notes,{ notes = it.take(1000) },label = { Text("Notas (opcional)") },modifier = Modifier.fillMaxWidth(),enabled = !busy)
+        OutlinedTextField(name,{ name = it.take(120) },label = { Text("Nombre") },modifier = Modifier.fillMaxWidth(),enabled = !busy,singleLine = true,keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+        OutlinedTextField(phone,{ phone = it.take(80) },label = { Text("Teléfono (opcional)") },modifier = Modifier.fillMaxWidth(),enabled = !busy,singleLine = true,keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone,imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+        OutlinedTextField(notes,{ notes = it.take(1000) },label = { Text("Notas (opcional)") },modifier = Modifier.fillMaxWidth(),enabled = !busy,singleLine = true,keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
         if(original != null) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = archived,onCheckedChange = { archived = it },enabled = !busy); Text("Archivar cliente (sin deuda)") }
         MotionButton(onClick = { save((original ?: Customer(name = name.trim())).copy(name = name.trim(),phone = phone.trim(),notes = notes.trim(),archived = archived)) },
             enabled = !busy && name.isNotBlank(),modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Guardar cliente") }
@@ -448,15 +472,15 @@ private data class Movement(val id: String,val timestamp: Long,val sale: Commerc
 private fun movements(sales: List<CommercialSale>,payments: List<CommercialPayment>) =
     (sales.map { Movement(it.id,it.timestamp,sale = it) }+payments.map { Movement(it.id,it.timestamp,payment = it) }).sortedByDescending { it.timestamp }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementItems(rows: List<Movement>,names: Map<String,String>) {
+private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementItems(rows: List<Movement>,names: Map<String,String>,edit: (Movement)->Unit) {
     for((day,entries) in rows.groupBy { localDay(it.timestamp) }) {
         item(key = "date-"+day,contentType = "date") { Text(day.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),fontWeight = FontWeight.SemiBold) }
         for(entry in entries) {
-            item(key = entry.id,contentType = "movement") { MovementCard(entry,names) }
+            item(key = entry.id,contentType = "movement") { MovementCard(entry,names,edit) }
         }
     }
 }
-@Composable private fun MovementCard(m: Movement,names: Map<String,String>) {
+@Composable private fun MovementCard(m: Movement,names: Map<String,String>,edit: (Movement)->Unit) {
     val colors = MaterialTheme.colorScheme
     var open by rememberSaveable { mutableStateOf(false) }
     val s = m.sale
@@ -469,18 +493,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
                         Text(if(s.credit == 0L) "Venta pagada" else if(s.received == 0L) "Compra fiada" else "Venta con pago parcial",fontWeight = FontWeight.Bold)
                         Text(Money.format(s.total),style = MaterialTheme.typography.titleLarge,color = if(s.credit > 0) debtColor() else colors.primary)
                     }
-                    AppGlyph(if(open) "up" else "down",tint = colors.primary)
+                    Text(if(open) "Ocultar productos" else "Ver productos",color = colors.primary)
                 }
                 s.customerId?.let { names[it] }?.let { Text(it) }
                 Text(commercialDate(s.timestamp),style = MaterialTheme.typography.bodySmall)
                 if(s.credit > 0) Text("Fiado: "+Money.format(s.credit),color = debtColor())
                 if(s.received > 0) Text("Cobrado: "+Money.format(s.received)+" · "+s.method)
-                if(open) s.products.forEach { product -> HorizontalDivider(); Text(product.description); Text(Money.format(product.cents),fontWeight = FontWeight.Medium) }
+                if(open) s.products.forEach { product -> HorizontalDivider(); Column(Modifier.fillMaxWidth().clickable { edit(m) }.padding(vertical = 8.dp)) { Text(product.description); Text(Money.format(product.cents),fontWeight = FontWeight.Medium) } }
+                MotionOutlinedButton(onClick = { edit(m) },modifier = Modifier.fillMaxWidth()) { Text("Editar venta y productos") }
             } else if(p != null) {
                 Text("Pago recibido",fontWeight = FontWeight.Bold,color = colors.primary)
                 names[p.customerId]?.let { Text(it) }
                 Text(Money.format(p.cents),style = MaterialTheme.typography.titleLarge,color = colors.primary)
                 Text(p.method+" · "+commercialDate(p.timestamp),style = MaterialTheme.typography.bodySmall)
+                MotionOutlinedButton(onClick = { edit(m) },modifier = Modifier.fillMaxWidth()) { Text("Editar cobro") }
             }
         }
     }

@@ -157,7 +157,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                     if(voice.active && voice.transcript.isNotBlank()) Text(voice.transcript)
                     AnimatedVisibility(showManual) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("Escribí una lista") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(transcript, { transcript = it }, enabled = enabled, label = { Text("Escribí una lista") }, modifier = Modifier.fillMaxWidth(),singleLine = true,keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
                             MotionOutlinedButton(onClick = { process(transcript) }, enabled = enabled && transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Procesar texto") }
                             MotionTextButton(onClick = { showGeminiSettings = true },enabled = enabled) { Text("Configurar Gemini") }
                             if(geminiKey.isNotBlank()) MotionTextButton(onClick = { if(useGemini) gemini.discard(); localOnly = useGemini },enabled = enabled) { Text(if(useGemini) "Usar dictado normal" else "Usar Gemini") }
@@ -217,7 +217,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                                     style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.SemiBold)
                             }
                         } else {
-                            OutlinedTextField(row.name,{ edit(row.copy(name = it.take(120))) },enabled = enabled,label = { Text("Producto") },modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),singleLine = commercial,keyboardOptions = if(commercial) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if(valid) editing = false }))
+                            OutlinedTextField(row.name,{ edit(row.copy(name = it.take(120))) },enabled = enabled,label = { Text("Producto") },modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),singleLine = true,keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if(valid) editing = false }))
                             OutlinedTextField(row.amount,{ edit(row.copy(amount = it.take(24))) },enabled = enabled,label = { Text("Precio") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); if(valid) editing = false }),

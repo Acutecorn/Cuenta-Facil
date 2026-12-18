@@ -42,32 +42,19 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --stacktrace
+        run: gradle testPerformanceUnitTest --stacktrace
 
       - name: Run lint checks
-        run: gradle lintDebug --stacktrace
-
-      - name: Build APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle lintPerformance --stacktrace
 
       - name: Build optimized performance APK
-        if: (github.ref == 'refs/heads/gemini-test' || github.ref == 'refs/heads/commercial-dev')
         run: gradle assemblePerformance --stacktrace
 
       - name: Upload optimized APK
-        if: (github.ref == 'refs/heads/gemini-test' || github.ref == 'refs/heads/commercial-dev')
         uses: actions/upload-artifact@v4
         with:
           name: CuentaFacil-performance
           path: app/build/outputs/apk/performance/*.apk
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: CuentaFacil-debug
-          path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -78,7 +65,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/performance/*.apk; do
+          for APK in app/build/outputs/apk/performance/*.apk; do
             [ -f "$APK" ] || continue
             VARIANT="${APK%/*}"
             VARIANT="${VARIANT##*/}"

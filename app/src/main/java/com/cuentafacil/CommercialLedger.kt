@@ -30,6 +30,22 @@ internal data class CommercialLedger(val customers: List<Customer> = emptyList()
         require(payments.none { it.id == payment.id } && sales.none { it.id == payment.id })
         return copy(payments = payments + payment)
     }
+    fun replaceSale(sale: CommercialSale): CommercialLedger {
+        val old = sales.first { it.id == sale.id }
+        val base = copy(sales = sales.filterNot { it.id == sale.id })
+        // Existing archived customers may retain historical paid sales.
+        val checked = base.copy(customers = base.customers.map { if(it.id == old.customerId && it.id == sale.customerId) it.copy(archived = false) else it }).addSale(sale)
+        val next = copy(sales = sales.map { if(it.id == sale.id) checked.sales.last() else it })
+        require(next.customers.all { next.balance(it.id) >= 0 && (!it.archived || next.balance(it.id) == 0L) })
+        return next
+    }
+    fun replacePayment(payment: CommercialPayment): CommercialLedger {
+        require(payments.any { it.id == payment.id })
+        val checked = copy(payments = payments.filterNot { it.id == payment.id }).addPayment(payment)
+        val next = copy(payments = payments.map { if(it.id == payment.id) checked.payments.last() else it })
+        require(next.customers.all { next.balance(it.id) >= 0 && (!it.archived || next.balance(it.id) == 0L) })
+        return next
+    }
     fun saveCustomer(customer: Customer): CommercialLedger {
         require(customer.name.isNotBlank() && customer.name.length <= 120 && customer.phone.length <= 80 && customer.notes.length <= 1000)
         val old = customers.find { it.id == customer.id }
