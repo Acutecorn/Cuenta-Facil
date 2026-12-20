@@ -16,3 +16,5 @@ Performance APK only (including Telegram). Customer/search/money/batch/API field
 - Fully fiado movement displays its title and amount once; partial payments still show remaining fiado balance.
 - Back from product list (hardware/system or Volver) asks whether to discard unsaved changes; default safe choice is to continue editing.
 - Confirm behavior and build on Android; only performance artifact should be built.
+
+- Commercial automatic backups use a user-selected SAF folder, verified JSON snapshots after successful mutations and restore. Undo deletion is available until the next successful mutation or process restart. Deletion rejects negative balances and archived customers with debt. Device/build verification pending.

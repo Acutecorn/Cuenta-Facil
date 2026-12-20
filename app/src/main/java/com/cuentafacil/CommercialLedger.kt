@@ -46,6 +46,12 @@ internal data class CommercialLedger(val customers: List<Customer> = emptyList()
         require(next.customers.all { next.balance(it.id) >= 0 && (!it.archived || next.balance(it.id) == 0L) })
         return next
     }
+    fun deleteMovement(id: String): CommercialLedger {
+        require(sales.any { it.id == id } || payments.any { it.id == id })
+        val next = copy(sales = sales.filterNot { it.id == id }, payments = payments.filterNot { it.id == id })
+        require(next.customers.all { next.balance(it.id) >= 0 && (!it.archived || next.balance(it.id) == 0L) })
+        return next
+    }
     fun saveCustomer(customer: Customer): CommercialLedger {
         require(customer.name.isNotBlank() && customer.name.length <= 120 && customer.phone.length <= 80 && customer.notes.length <= 1000)
         val old = customers.find { it.id == customer.id }

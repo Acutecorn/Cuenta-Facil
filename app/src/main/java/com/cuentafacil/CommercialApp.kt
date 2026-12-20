@@ -62,6 +62,9 @@ internal fun ModeSwitch(commercial: Boolean,switch: ()->Unit) {
 internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewModel()) {
     val ledger by vm.ledger.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val backupStatus by vm.backupStatus.collectAsStateWithLifecycle()
+    val canUndo by vm.canUndo.collectAsStateWithLifecycle()
+    var deleteTarget by remember { mutableStateOf<Movement?>(null) }
     val ready by vm.ready.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -69,6 +72,13 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun message(s: String) { scope.launch { snackbar.showSnackbar(s) } }
+    deleteTarget?.let { target ->
+        AlertDialog(onDismissRequest = { deleteTarget = null },
+            title = { Text("¿Borrar este movimiento?") },
+            text = { Text("Se actualizará la deuda del cliente. Podés deshacer el borrado antes de guardar otro cambio.") },
+            confirmButton = { MotionTextButton(onClick = { deleteTarget = null; vm.deleteMovement(target.id) { ok -> message(if(ok) "Movimiento borrado" else "No se puede borrar: revisá los cobros y la deuda.") } },enabled = !busy) { Text("Sí, borrar") } },
+            dismissButton = { MotionTextButton(onClick = { deleteTarget = null }) { Text("Cancelar") } })
+    }
     var tab by rememberSaveable { mutableStateOf("Inicio") }
     var screen by rememberSaveable { mutableStateOf("") }
     var customerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -146,6 +156,9 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
         confirmButton = { MotionTextButton(onClick = { confirmCancelList = false; finish() }) { Text("Sí, descartar lista") } },
         dismissButton = { MotionTextButton(onClick = { confirmCancelList = false }) { Text("Seguir con la lista") } }
     )
+    val backupFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if(uri != null) vm.configureBackup(uri) { message(if(it) "Copia automática activada" else "No se pudo configurar la copia") }
+    }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if(uri != null) vm.export(uri) { message(if(it) "Copia comercial guardada y verificada" else "No se pudo guardar la copia") }
     }
@@ -166,6 +179,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             SnackbarHost(snackbar)
+            if(canUndo) MotionOutlinedButton(onClick = { vm.undoDeletion { message(if(it) "Movimiento recuperado" else "No se pudo recuperar") } },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Deshacer borrado") }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(!ready && screen != "backup") {
                     Column(Modifier.fillMaxSize().padding(20.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -292,12 +306,14 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                 },modifier = Modifier.fillMaxWidth()) { Text("Compartir cuenta") }
                             }
                             item { SectionLabel("Movimientos") }
-                            commercialMovementItems(movements,emptyMap(),::editMovement)
+                            commercialMovementItems(movements,emptyMap(),::editMovement) { if(!busy) deleteTarget = it }
                         }
                     } else Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) { Text("Cliente no encontrado") }
                     "backup" -> CommercialPage("Respaldo comercial",::back) {
                         Text("Las copias comerciales contienen clientes, ventas y cobros. No incluyen gastos personales.")
                         Text("Guardá una copia después de registrar movimientos importantes. Los archivos no están cifrados.")
+                        Text(backupStatus)
+                        CommercialAction("Elegir carpeta para copia automática",{ backupFolder.launch(null) },busy || !ready)
                         CommercialAction("Guardar copia",{ export.launch("cuenta-facil-comercio-"+LocalDate.now()+".json") },busy || !ready)
                         CommercialAction("Restaurar copia",{ restore.launch(arrayOf("application/json","text/plain","*/*")) },busy,secondary = true)
                         if(error.isNotBlank()) Text(error,color = colors.error)
@@ -310,7 +326,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),contentPadding = PaddingValues(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item { SectionLabel("Movimientos") }
                                 if(all.isEmpty()) item { Text("Todavía no hay movimientos.") }
-                                commercialMovementItems(all,names,::editMovement)
+                                commercialMovementItems(all,names,::editMovement) { if(!busy) deleteTarget = it }
                             }
                         }
                         "Resumen" -> CommercialSummary(ledger) { tab = "Inicio" }
@@ -466,11 +482,11 @@ private data class Movement(val id: String,val timestamp: Long,val sale: Commerc
 private fun movements(sales: List<CommercialSale>,payments: List<CommercialPayment>) =
     (sales.map { Movement(it.id,it.timestamp,sale = it) }+payments.map { Movement(it.id,it.timestamp,payment = it) }).sortedByDescending { it.timestamp }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementItems(rows: List<Movement>,names: Map<String,String>,edit: (Movement)->Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementItems(rows: List<Movement>,names: Map<String,String>,edit: (Movement)->Unit,delete: (Movement)->Unit) {
     for((day,entries) in rows.groupBy { localDay(it.timestamp) }) {
         item(key = "date-"+day,contentType = "date") { Text(day.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),fontWeight = FontWeight.SemiBold) }
         for(entry in entries) {
-            item(key = entry.id,contentType = "movement") { MovementCard(entry,names,edit) }
+            item(key = entry.id,contentType = "movement") { MovementCard(entry,names,edit,delete) }
         }
     }
 }
@@ -502,6 +518,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
                 Text(p.method+" · "+commercialDate(p.timestamp),style = MaterialTheme.typography.bodySmall)
                 MotionOutlinedButton(onClick = { edit(m) },modifier = Modifier.fillMaxWidth()) { Text("Editar cobro") }
             }
+            MotionTextButton(onClick = { delete(m) }) { Text("Borrar movimiento",color = colors.error) }
         }
     }
 }

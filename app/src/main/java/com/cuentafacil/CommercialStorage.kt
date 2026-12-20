@@ -2,6 +2,10 @@ package com.cuentafacil
 
 import android.app.Application
 import android.net.Uri
+import android.content.Intent
+import android.provider.DocumentsContract
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import android.util.AtomicFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -85,6 +89,37 @@ internal object CommercialCodec {
 internal class CommercialViewModel(app: Application): AndroidViewModel(app) {
     private val file = AtomicFile(File(app.filesDir,"commercial-ledger.json"))
     private val recovery = AtomicFile(File(app.filesDir,"commercial-before-restore.json"))
+    private val prefs = app.getSharedPreferences("commercial_backup",0)
+    private val _backupStatus = MutableStateFlow(if(prefs.getString("folder",null) == null) "Sin configurar" else "Copia automática activada")
+    val backupStatus = _backupStatus.asStateFlow()
+    private val _undo = MutableStateFlow<CommercialLedger?>(null)
+    val canUndo = _undo.map { it != null }.stateIn(viewModelScope, SharingStarted.Eagerly,false)
+    private fun snapshot(ledger: CommercialLedger) {
+        val tree = prefs.getString("folder",null)?.let(Uri::parse) ?: return
+        val resolver = getApplication<Application>().contentResolver
+        val root = DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss_SSS"))
+        val doc = DocumentsContract.createDocument(resolver,root,"application/json","cuenta-facil-comercio-auto-"+stamp+"-"+UUID.randomUUID().toString().take(8)+".json") ?: error("backup")
+        try {
+            resolver.openOutputStream(doc,"wt")?.use { it.write(CommercialCodec.encode(ledger)) } ?: error("write")
+            check(resolver.openInputStream(doc)?.use { CommercialCodec.read(it) } == ledger)
+        } catch(e: Exception) { runCatching { DocumentsContract.deleteDocument(resolver,doc) }; throw e }
+    }
+    private suspend fun autoBackup(next: CommercialLedger) {
+        if(prefs.getString("folder",null) == null) return
+        try {
+            withContext(Dispatchers.IO) { snapshot(next) }
+            _backupStatus.value = "Última copia: "+LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))
+        } catch(e: CancellationException) { throw e }
+        catch(_: Exception) { _backupStatus.value = "No se pudo guardar la copia automática. Revisá la carpeta." }
+    }
+    fun configureBackup(uri: Uri,result: (Boolean)->Unit) = operation(result) {
+        check(_ready.value)
+        getApplication<Application>().contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        check(prefs.edit().putString("folder",uri.toString()).commit())
+        try { if(_ledger.value != CommercialLedger()) snapshot(_ledger.value); _backupStatus.value = "Copia automática activada" }
+        catch(e: Exception) { _backupStatus.value = "No se pudo guardar la copia automática. Revisá la carpeta."; throw e }
+    }
     private val _ledger = MutableStateFlow(CommercialLedger())
     val ledger = _ledger.asStateFlow()
     private val _busy = MutableStateFlow(true)
@@ -112,14 +147,17 @@ internal class CommercialViewModel(app: Application): AndroidViewModel(app) {
         try { stream.write(bytes); target.finishWrite(stream) }
         catch(e: Exception) { target.failWrite(stream); throw e }
     }
-    private fun change(result: (Boolean)->Unit,transform: (CommercialLedger)->CommercialLedger) {
+    private fun change(result: (Boolean)->Unit,keepUndo: Boolean = false,transform: (CommercialLedger)->CommercialLedger) {
         if(_busy.value || !_ready.value) { result(false); return }
         _busy.value = true
         viewModelScope.launch {
             var ok = false
             try {
                 val next = withContext(Dispatchers.IO) { transform(_ledger.value).also { write(file,it) } }
+                val previous = _ledger.value
                 _ledger.value = next
+                _undo.value = if(keepUndo) previous else null
+                autoBackup(next)
                 ok = true
             } catch(e: CancellationException) { throw e }
             catch(_: Exception) { }
@@ -127,6 +165,8 @@ internal class CommercialViewModel(app: Application): AndroidViewModel(app) {
             result(ok)
         }
     }
+    fun deleteMovement(id: String,result: (Boolean)->Unit) = change(result,keepUndo = true) { it.deleteMovement(id) }
+    fun undoDeletion(result: (Boolean)->Unit) = change(result) { _undo.value ?: error("undo") }
     fun saveCustomer(c: Customer,result: (Boolean)->Unit) = change(result) { it.saveCustomer(c) }
     fun saveSale(s: CommercialSale,result: (Boolean)->Unit) = change(result) { if(it.sales.any { old -> old.id == s.id }) it.replaceSale(s) else it.addSale(s) }
     fun savePayment(p: CommercialPayment,result: (Boolean)->Unit) = change(result) { if(it.payments.any { old -> old.id == p.id }) it.replacePayment(p) else it.addPayment(p) }
@@ -158,6 +198,8 @@ internal class CommercialViewModel(app: Application): AndroidViewModel(app) {
                 _ledger.value = next
                 _ready.value = true
                 _error.value = ""
+                _undo.value = null
+                autoBackup(next)
                 ok = true
             } catch(e: CancellationException) { throw e }
             catch(_: Exception) { }
