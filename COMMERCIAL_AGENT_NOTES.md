@@ -25,3 +25,10 @@ Performance APK only (including Telegram). Customer/search/money/batch/API field
 - Inline name/price edits use existing saveSale/replaceSale validation and automatic backup; preserve IDs, timestamps, customer and payment semantics. Full-list editor and deletion/undo retained. Unsaved inline changes require discard confirmation; first back closes editor rather than leaving account. Account scroll and expansion state retained across full-list editing.
 - Fixed pre-existing missing delete callback parameter in MovementCard. No storage schema changes. Performance-only workflow unchanged.
 - Verification: source review only; Android compile/device tests pending. Test inline save/rejection, back/IME, large fonts, deletion/undo and automatic backup after edits.
+
+## Receipt layout correction (8615c90; user screenshots 2026-12-20)
+- Screenshots showed previous full-width name AND price boxes stacked independently at large Android font sizes, repetitive fiado totals, overly tall date/receipt summaries, verbose buttons wrapping, and plural text "1 productos".
+- Compact account day header: date, movement count, daily fiado total, short "Ver día"/"Ocultar día" labels; optional collected amount remains.
+- Compact receipt header: fiado number, time, product count and total once. Removes redundant amount footer and repeating editing hint from every fiado. Uses short "Ver productos"/"Ocultar productos" buttons.
+- Individual products have ONE shared green-bordered row, with separately clickable name and price and pencil markers. At very high font scale (>=1.8), both targets stack within the SAME bordered item with a divider, not as two unrelated full-width cards. Touch targets >=48dp. An editing hint appears once above the date groups.
+- Existing inline editing, full receipt editing, deletion/undo, automatic backups and balance validation were left untouched. No storage schema changes. Test on 1.0, 1.3, 1.5, 1.8 and 2.0 font scales, light/dark mode, narrow phone widths, long product names and five-figure amounts. Verify build outcome separately.
