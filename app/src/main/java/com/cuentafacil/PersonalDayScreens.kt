@@ -214,6 +214,13 @@ private fun PersonalReceipt(
                         Text("✓ Pagado", style = MaterialTheme.typography.bodySmall,
                             color = colors.primary, fontWeight = FontWeight.SemiBold)
                     }
+                    if (batch) {
+                        TextButton(onClick = { onExpenseOptions(expense) },
+                            enabled = !busy && editingId == null,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("Opciones del producto")
+                        }
+                    }
                     if (editingId == expense.id) {
                         val focus = LocalFocusManager.current
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

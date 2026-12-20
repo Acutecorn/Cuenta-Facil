@@ -15,3 +15,5 @@ Support large font sizes, but do not preserve a layout structure if it becomes h
 - Green name/price fields stack within one product card, with independent tap targets and visible Save/Cancel actions. Inline saves reuse ExpenseViewModel.save and preserve the expense ID, timestamp, category, paid status, and batch membership. Unsaved edits ask for confirmation before navigating back.
 - Category controls are hidden in both expense editors, expense row display, and the monthly category breakdown. Existing stored categories remain intact; new expenses retain their automatic/default categories. No database migration.
 - Device checklist: navigation and scroll restoration; inline save/cancel/Android back; long labels and five-figure prices; shopping list options; 1.0, 1.3, 1.5, 1.8, 2.0 font scales; narrow screens; light/dark modes; backups and Resumen.
+
+- Follow-up: keep an explicit per-product options action inside every shopping list so users can mark a product paid/pending or delete it without relying on long press. Preserve undo flow.
