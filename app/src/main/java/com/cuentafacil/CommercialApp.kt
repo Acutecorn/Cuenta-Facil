@@ -107,28 +107,31 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     val selectedSaleCustomer = customers.firstOrNull { it.id == saleCustomer }
     val history = remember(ledger) { ledger.sales.asReversed().flatMap { sale -> sale.products.map { Expense(description = it.description,cents = it.cents,category = "Otros",timestamp = sale.timestamp) } } }
     val accountListState = rememberLazyListState()
-    var dayOverrides by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var receiptOverrides by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val dayListState = rememberLazyListState()
+    var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
     var inlineSaleId by rememberSaveable { mutableStateOf<String?>(null) }
     var inlineIndex by rememberSaveable { mutableIntStateOf(0) }
     var inlinePrice by rememberSaveable { mutableStateOf(false) }
     var inlineDraft by rememberSaveable { mutableStateOf("") }
     var inlineOriginal by rememberSaveable { mutableStateOf("") }
     var discardInline by rememberSaveable { mutableStateOf(false) }
+    var afterDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     val inlineFocus = LocalFocusManager.current
     fun closeInline() { inlineFocus.clearFocus(); inlineSaleId = null }
     fun guardInline(action: ()->Unit) {
         if(busy) return
-        if(inlineSaleId != null && inlineDraft != inlineOriginal) discardInline = true
+        if(inlineSaleId != null && inlineDraft != inlineOriginal) { afterDiscard = action; discardInline = true }
         else { if(inlineSaleId != null) closeInline(); action() }
     }
     if(discardInline) AlertDialog(onDismissRequest = { discardInline = false },
         title = { Text("Tenés cambios sin guardar") },
         text = { Text("Si salís de la edición, perderás el cambio.") },
-        confirmButton = { MotionTextButton(onClick = { discardInline = false; closeInline() }) { Text("Salir sin guardar") } },
-        dismissButton = { MotionTextButton(onClick = { discardInline = false }) { Text("Seguir editando") } })
+        confirmButton = { MotionTextButton(onClick = {
+            val next = afterDiscard; afterDiscard = null; discardInline = false; closeInline(); next?.invoke()
+        }) { Text("Salir sin guardar") } },
+        dismissButton = { MotionTextButton(onClick = { discardInline = false; afterDiscard = null }) { Text("Seguir editando") } })
     fun openAccount(id: String) {
-        if(customerId != id) { dayOverrides = arrayListOf(); receiptOverrides = arrayListOf(); scope.launch { accountListState.scrollToItem(0) } }
+        if(customerId != id) { selectedDay = null; scope.launch { accountListState.scrollToItem(0) } }
         customerId = id; screen = "account"
     }
     fun startSale(type: String,id: String? = null) {
@@ -167,13 +170,14 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     fun finish() { editSaleId = null; editPaymentId = null; screen = saleReturn; draft = emptyList(); paymentAmount = ""; autoDictate = false }
     fun back() {
         if(busy) return
-        if(screen == "account" && inlineSaleId != null) { guardInline {}; return }
+        if(screen == "day" && inlineSaleId != null) { guardInline { screen = "account" }; return }
         when(screen) {
             "confirmation" -> { autoDictate = false; screen = "products" }
             "picker" -> screen = when(pickerPurpose) { "confirm" -> "confirmation"; else -> saleReturn }
             "customer" -> screen = customerReturn
             "products" -> confirmCancelList = true
             "payment" -> finish()
+            "day", "payments" -> { closeInline(); screen = "account" }
             "" -> if(tab != "Inicio") tab = "Inicio"
             else -> screen = ""
         }
@@ -335,69 +339,117 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,statement),"Compartir cuenta"))
                                 },modifier = Modifier.fillMaxWidth()) { Text("Compartir cuenta") }
                             }
-                            item { Text("Movimientos",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold) }
-                            item { Text("Tocá el nombre o el precio de un producto para editarlo.",style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant) }
-                            for((date,entries) in movements.groupBy { localDay(it.timestamp) }) {
-                                val dateKey = date.toString()
-                                val today = date == LocalDate.now()
-                                val dayOpen = today != dayOverrides.contains(dateKey)
-                                item(key = "account-day-"+dateKey) {
-                                    Card(colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
-                                        Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text(when(date) { LocalDate.now() -> "Hoy"; LocalDate.now().minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE",Locale.forLanguageTag("es-AR"))) },style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,modifier = Modifier.weight(1f))
-                                                Text(entries.size.toString()+if(entries.size == 1) " movimiento" else " movimientos",style = MaterialTheme.typography.bodySmall)
-                                            }
-                                            Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),style = MaterialTheme.typography.bodySmall)
-                                            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text("Fiado del día",style = MaterialTheme.typography.bodyMedium,modifier = Modifier.weight(1f))
-                                                Text(Money.format(entries.sumOf { it.sale?.credit ?: 0L }),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,color = debtColor())
-                                            }
-                                            if(entries.any { it.payment != null || (it.sale?.received ?: 0L) > 0 }) {
-                                                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text("Cobrado del día",style = MaterialTheme.typography.bodySmall)
-                                                    Text(Money.format(entries.sumOf { it.payment?.cents ?: it.sale?.received ?: 0L }),style = MaterialTheme.typography.bodyMedium)
+                            item { Text("Fiados por día",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold) }
+                            val datedFiados = sales.filter { it.credit > 0 }.sortedByDescending { it.timestamp }.groupBy { localDay(it.timestamp) }
+                            if(datedFiados.isEmpty()) item { Text("Este cliente todavía no tiene fiados registrados.") }
+                            for((date,entries) in datedFiados) {
+                                item(key = "day-"+date) {
+                                    val large = LocalDensity.current.fontScale >= 1.3f
+                                    val today = LocalDate.now()
+                                    val dayName = when(date) {
+                                        today -> "Hoy"
+                                        today.minusDays(1) -> "Ayer"
+                                        else -> date.format(DateTimeFormatter.ofPattern("dd MMM",Locale.forLanguageTag("es-AR")))
+                                    }
+                                    Card(onClick = {
+                                        if(!busy) {
+                                            selectedDay = date.toString()
+                                            screen = "day"
+                                            scope.launch { dayListState.scrollToItem(0) }
+                                        }
+                                    },modifier = Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
+                                        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Surface(shape = RoundedCornerShape(10.dp),color = colors.primaryContainer) {
+                                                Column(Modifier.widthIn(min = 66.dp).padding(horizontal = 8.dp,vertical = 12.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(dayName,style = if(large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,color = colors.onPrimaryContainer)
                                                 }
                                             }
-                                            MotionOutlinedButton(onClick = { guardInline { dayOverrides = ArrayList(dayOverrides).apply { if(!remove(dateKey)) add(dateKey) } } },modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                                                Text(if(dayOpen) "Ocultar día" else "Ver día")
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(if(dayOpen) "▲" else "▼")
+                                            Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(entries.size.toString()+if(entries.size == 1) " fiado" else " fiados",style = MaterialTheme.typography.bodyMedium,color = colors.onSurfaceVariant)
+                                                Text(Money.format(entries.sumOf { it.total }),style = if(large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,color = debtColor(),fontWeight = FontWeight.Bold)
+                                                Text("Ver fiados del día",style = MaterialTheme.typography.bodySmall,color = colors.primary,fontWeight = FontWeight.SemiBold)
                                             }
+                                            Text("›",color = colors.primary,style = MaterialTheme.typography.headlineMedium)
                                         }
                                     }
                                 }
-                                if(dayOpen) {
-                                    val orderedSales = entries.filter { it.sale != null }.sortedBy { it.timestamp }
-                                    for(entry in entries) item(key = "account-"+entry.id) {
-                                        val sale = entry.sale
-                                        if(sale == null) MovementCard(entry,emptyMap(),{ guardInline { editMovement(it) } },{ guardInline { deleteTarget = it } })
-                                        else {
-                                            val receiptOpen = today != receiptOverrides.contains(entry.id)
-                                            AccountReceipt(sale,orderedSales.indexOf(entry)+1,receiptOpen,busy,
-                                                toggle = { guardInline { receiptOverrides = ArrayList(receiptOverrides).apply { if(!remove(entry.id)) add(entry.id) } } },
-                                                edit = { guardInline { editMovement(entry) } },
-                                                delete = { guardInline { deleteTarget = entry } },
-                                                activeIndex = if(inlineSaleId == sale.id) inlineIndex else -1,
-                                                priceField = inlinePrice,draft = inlineDraft,change = { inlineDraft = it },
-                                                start = { index,price -> guardInline {
-                                                    inlineSaleId = sale.id; inlineIndex = index; inlinePrice = price
-                                                    inlineOriginal = if(price) Money.edit(sale.products[index].cents) else sale.products[index].description
-                                                    inlineDraft = inlineOriginal
-                                                } },
-                                                cancel = { guardInline {} },
-                                                save = {
-                                                    val product = sale.products[inlineIndex]
-                                                    val cents = if(inlinePrice) Money.parse(inlineDraft) else product.cents
-                                                    if(cents != null && cents > 0 && inlineDraft.isNotBlank()) {
-                                                        val updated = sale.products.mapIndexed { index,p -> if(index != inlineIndex) p else if(inlinePrice) p.copy(cents = cents) else p.copy(description = inlineDraft.trim()) }
-                                                        val next = sale.copy(products = updated,received = if(sale.credit == 0L) updated.sumOf { it.cents } else sale.received)
-                                                        vm.saveSale(next) { ok -> if(ok) closeInline(); message(if(ok) "Cambio guardado" else "No se pudo guardar. Revisá los cobros y la deuda.") }
-                                                    }
-                                                })
-                                        }
+                            }
+                            if(payments.isNotEmpty()) item {
+                                MotionOutlinedButton(onClick = { if(!busy) screen = "payments" },enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Ver cobros registrados ("+payments.size+")") }
+                            }
+                        }
+                    } else Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) { Text("Cliente no encontrado") }
+                    "day" -> if(customer != null && selectedDay != null) {
+                        val date = remember(selectedDay) { runCatching { LocalDate.parse(selectedDay) }.getOrNull() }
+                        val c = customer
+                        val fiados = remember(ledger,c.id,date) {
+                            ledger.sales.filter { it.customerId == c.id && it.credit > 0 && date != null && localDay(it.timestamp) == date }.sortedBy { it.timestamp }
+                        }
+                        val today = LocalDate.now()
+                        val dayName = when(date) {
+                            today -> "hoy"
+                            today.minusDays(1) -> "ayer"
+                            else -> date?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) ?: ""
+                        }
+                        LazyColumn(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp),state = dayListState,contentPadding = PaddingValues(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            item { MotionTextButton(::back) { Text("‹ Volver a la cuenta") } }
+                            item {
+                                Text("Fiados de "+dayName,style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                                Text(c.name+" · "+(date?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) ?: ""),style = MaterialTheme.typography.bodyMedium,color = colors.onSurfaceVariant)
+                            }
+                            item {
+                                Card(colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("Total fiado del día",style = MaterialTheme.typography.bodyMedium)
+                                        Text(Money.format(fiados.sumOf { it.total }),style = if(LocalDensity.current.fontScale >= 1.3f) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,fontWeight = FontWeight.Bold,color = debtColor())
+                                        Text(fiados.size.toString()+if(fiados.size == 1) " fiado registrado" else " fiados registrados",style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
+                            }
+                            if(fiados.isEmpty()) item { Text("No hay fiados registrados este día.") }
+                            for((index,sale) in fiados.withIndex()) {
+                                item(key = "receipt-"+sale.id) {
+                                    val entry = Movement(sale.id,sale.timestamp,sale = sale)
+                                    AccountReceipt(sale,index+1,busy,
+                                        edit = { guardInline { editMovement(entry) } },
+                                        delete = { guardInline { deleteTarget = entry } },
+                                        activeIndex = if(inlineSaleId == sale.id) inlineIndex else -1,
+                                        priceField = inlinePrice,draft = inlineDraft,change = { inlineDraft = it },
+                                        start = { productIndex,price -> guardInline {
+                                            inlineSaleId = sale.id; inlineIndex = productIndex; inlinePrice = price
+                                            inlineOriginal = if(price) Money.edit(sale.products[productIndex].cents) else sale.products[productIndex].description
+                                            inlineDraft = inlineOriginal
+                                        } },
+                                        cancel = { guardInline {} },
+                                        save = {
+                                            val product = sale.products[inlineIndex]
+                                            val cents = if(inlinePrice) Money.parse(inlineDraft) else product.cents
+                                            if(cents != null && cents > 0 && inlineDraft.isNotBlank()) {
+                                                val updated = sale.products.mapIndexed { position,p ->
+                                                    if(position != inlineIndex) p else if(inlinePrice) p.copy(cents = cents) else p.copy(description = inlineDraft.trim())
+                                                }
+                                                val next = sale.copy(products = updated,received = if(sale.credit == 0L) updated.sumOf { it.cents } else sale.received)
+                                                vm.saveSale(next) { ok ->
+                                                    if(ok) closeInline()
+                                                    message(if(ok) "Cambio guardado" else "No se pudo guardar. Revisá los cobros y la deuda.")
+                                                }
+                                            }
+                                        })
+                                }
+                            }
+                        }
+                    } else Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) {
+                        MotionTextButton(onClick = { screen = "account" }) { Text("‹ Volver a la cuenta") }
+                    }
+                    "payments" -> if(customer != null) {
+                        val c = customer
+                        val payments = remember(ledger,c.id) { ledger.payments.filter { it.customerId == c.id }.sortedByDescending { it.timestamp } }
+                        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),contentPadding = PaddingValues(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            item { MotionTextButton(::back) { Text("‹ Volver a la cuenta") } }
+                            item { SectionLabel("Cobros de "+c.name) }
+                            if(payments.isEmpty()) item { Text("No hay cobros registrados.") }
+                            for(payment in payments) item(key = "payment-"+payment.id) {
+                                MovementCard(Movement(payment.id,payment.timestamp,payment = payment),emptyMap(),::editMovement) { if(!busy) deleteTarget = it }
                             }
                         }
                     } else Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) { Text("Cliente no encontrado") }
@@ -614,59 +666,59 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
         }
     }
 }
-@Composable private fun AccountReceipt(sale: CommercialSale,number: Int,open: Boolean,busy: Boolean,toggle: ()->Unit,edit: ()->Unit,delete: ()->Unit,activeIndex: Int,priceField: Boolean,draft: String,change: (String)->Unit,start: (Int,Boolean)->Unit,cancel: ()->Unit,save: ()->Unit) {
+@Composable private fun AccountReceipt(sale: CommercialSale,number: Int,busy: Boolean,edit: ()->Unit,delete: ()->Unit,activeIndex: Int,priceField: Boolean,draft: String,change: (String)->Unit,start: (Int,Boolean)->Unit,cancel: ()->Unit,save: ()->Unit) {
     val dark = isSystemInDarkTheme()
     val ink = if(dark) Color(0xFFBDE5CE) else Color(0xFF155C3B)
     val field = if(dark) Color(0xFF294C3C) else Color(0xFFDCEEE1)
     val edge = Color(0xFF72A589)
     val paper = if(dark) Color(0xFF202A24) else Color(0xFFF7F8F3)
     val header = if(dark) Color(0xFF345343) else Color(0xFFE5EAE4)
-    val label = if(sale.credit > 0) "Fiado" else "Venta pagada"
-    Card(Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = paper)) {
+    val bigFont = LocalDensity.current.fontScale >= 1.3f
+    Card(Modifier.fillMaxWidth(),shape = RoundedCornerShape(12.dp),colors = CardDefaults.cardColors(containerColor = paper)) {
         Column {
             Surface(color = header) {
-                Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("$label $number",style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,modifier = Modifier.weight(1f))
-                        Text(Money.format(sale.total),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,color = debtColor())
-                    }
+                Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Fiado $number",style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold)
                     Text(Instant.ofEpochMilli(sale.timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))+" hs · "+sale.products.size+if(sale.products.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
-                    if(sale.received > 0 && sale.credit > 0) {
-                        Text("Cobrado: "+Money.format(sale.received)+" · Pendiente: "+Money.format(sale.credit),style = MaterialTheme.typography.bodySmall)
-                    }
-                    MotionOutlinedButton(onClick = toggle,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if(open) "Ocultar productos" else "Ver productos")
-                        Spacer(Modifier.width(8.dp))
-                        Text(if(open) "▲" else "▼")
-                    }
                 }
             }
-            Column(Modifier.padding(horizontal = 10.dp,vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if(open) {
-                    sale.products.forEachIndexed { index,product ->
-                        ReceiptProductRow(product,ink,field,edge,!busy,onName = { start(index,false) },onPrice = { start(index,true) })
-                        if(activeIndex == index) {
-                            val requester = remember { FocusRequester() }
-                            var value by remember(sale.id,priceField,index) { mutableStateOf(TextFieldValue(draft,TextRange(0,draft.length))) }
-                            val focus = LocalFocusManager.current
-                            Surface(color = field,shape = RoundedCornerShape(12.dp),border = BorderStroke(1.dp,edge)) {
-                                Column(Modifier.padding(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(if(priceField) "Editar precio de "+product.description else "Editar nombre del producto",color = ink,fontWeight = FontWeight.Bold)
-                                    OutlinedTextField(value,{ value = it; change(it.text) },modifier = Modifier.fillMaxWidth().focusRequester(requester),singleLine = true,enabled = !busy,keyboardOptions = KeyboardOptions(keyboardType = if(priceField) KeyboardType.Decimal else KeyboardType.Text,imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
-                                    LaunchedEffect(requester) { requester.requestFocus() }
-                                    val amount = Money.parse(draft)
-                                    val valid = if(priceField) amount != null && amount in 1..999999999999L else draft.isNotBlank() && draft.trim().length <= 120
-                                    if(priceField && valid && amount != null) AmountLine("Nuevo total de la lista",sale.total-product.cents+amount)
-                                    MotionButton(onClick = save,enabled = valid && !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Guardar cambio") }
-                                    MotionOutlinedButton(onClick = cancel,enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
-                                }
+            Column(Modifier.padding(12.dp),verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Producto",style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Precio",style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                sale.products.forEachIndexed { index,product ->
+                    ReceiptProductRow(product,ink,field,edge,!busy,onName = { start(index,false) },onPrice = { start(index,true) })
+                    if(activeIndex == index) {
+                        val requester = remember { FocusRequester() }
+                        var value by remember(sale.id,priceField,index) { mutableStateOf(TextFieldValue(draft,TextRange(0,draft.length))) }
+                        val focus = LocalFocusManager.current
+                        Surface(color = field,shape = RoundedCornerShape(12.dp),border = BorderStroke(1.dp,edge)) {
+                            Column(Modifier.padding(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(if(priceField) "Editar precio de "+product.description else "Editar nombre del producto",color = ink,fontWeight = FontWeight.Bold)
+                                OutlinedTextField(value,{ value = it; change(it.text) },modifier = Modifier.fillMaxWidth().focusRequester(requester),singleLine = true,enabled = !busy,keyboardOptions = KeyboardOptions(keyboardType = if(priceField) KeyboardType.Decimal else KeyboardType.Text,imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+                                LaunchedEffect(requester) { requester.requestFocus() }
+                                val amount = Money.parse(draft)
+                                val valid = if(priceField) amount != null && amount in 1..999999999999L else draft.isNotBlank() && draft.trim().length <= 120
+                                if(priceField && valid && amount != null) AmountLine("Nuevo total de la lista",sale.total-product.cents+amount)
+                                MotionButton(onClick = save,enabled = valid && !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Guardar cambio") }
+                                MotionOutlinedButton(onClick = cancel,enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
                             }
                         }
                     }
                 }
-                MotionOutlinedButton(onClick = edit,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(if(sale.credit > 0) "Editar este fiado" else "Editar esta venta")
+                HorizontalDivider(color = edge.copy(alpha = 0.55f))
+                if(bigFont) {
+                    Text("Total del fiado $number",style = MaterialTheme.typography.bodyMedium,fontWeight = FontWeight.SemiBold)
+                    Text(Money.format(sale.total),style = MaterialTheme.typography.titleLarge,color = debtColor(),fontWeight = FontWeight.Bold)
+                } else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Total del fiado $number",style = MaterialTheme.typography.bodyMedium,fontWeight = FontWeight.SemiBold,modifier = Modifier.weight(1f))
+                    Text(Money.format(sale.total),style = MaterialTheme.typography.titleMedium,color = debtColor(),fontWeight = FontWeight.Bold)
                 }
+                if(sale.received > 0L) {
+                    Text("Cobrado al registrar: "+Money.format(sale.received)+" · Saldo fiado: "+Money.format(sale.credit),style = MaterialTheme.typography.bodySmall)
+                }
+                MotionOutlinedButton(onClick = edit,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Editar este fiado") }
                 MotionTextButton(onClick = delete,enabled = !busy) { Text("Borrar movimiento",color = MaterialTheme.colorScheme.error) }
             }
         }
@@ -692,7 +744,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
 }
 @Composable private fun ReceiptTapTarget(label: String,ink: Color,enabled: Boolean,action: ()->Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled,onClick = action).padding(horizontal = 8.dp,vertical = 6.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label,modifier = Modifier.weight(1f),color = ink,style = MaterialTheme.typography.bodyLarge,fontWeight = FontWeight.SemiBold)
+        Text(label,modifier = Modifier.weight(1f),color = ink,style = if(LocalDensity.current.fontScale >= 1.3f) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,fontWeight = FontWeight.SemiBold)
         Text("✎",color = ink,style = MaterialTheme.typography.bodySmall)
     }
 }

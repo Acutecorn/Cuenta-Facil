@@ -34,3 +34,14 @@ Performance APK only (including Telegram). Customer/search/money/batch/API field
 - Existing inline editing, full receipt editing, deletion/undo, automatic backups and balance validation were left untouched. No storage schema changes. Test on 1.0, 1.3, 1.5, 1.8 and 2.0 font scales, light/dark mode, narrow phone widths, long product names and five-figure amounts. Verify build outcome separately.
 
 - Follow-up adjustment e268eb9: stack individually tappable name and price INSIDE a single grouped product card at font scale >=1.3; normal-font rows reserve more horizontal width for prices.
+
+## Commercial branch rule: adaptive typography and readable layouts (2026-12-20)
+Keep font size compatibility but do not sacrifice design readability. Adjust specific text styles, spacing, and component arrangement when needed for a layout that is easier to understand; preserve accessible touch areas and avoid clipping and overlapping text. Prefer comprehension and hierarchy to identical geometry at all Android system font sizes.
+
+## Concept 3: Client > day > fully visible fiado receipts
+- Replace the client account's nested day/receipt collapsible lists with one-click day summary cards. Each shows Hoy/Ayer/date, number of fiados, sum of full fiado-list totals, and an explicit "Ver fiados del día" label.
+- Tap day to navigate to a dedicated full-page chronological receipt list. Every fiado's products, separate green tap-to-edit name and price fields, and transaction total are visible at once. No collapsible lists.
+- Preserve inline and full-list editing with original sale identity; save through ViewModel's ledger validation and automatic backups. Maintain undoable delete; confirm unsaved inline changes on Android back/button navigation; preserve day scroll state while editing.
+- Keep access to existing cobros using "Ver cobros registrados" from the client account and preserve the global Movimientos tab.
+- No data schema changes or edits to personal/gemini-test branches.
+- Verify on phone at normal/large system fonts and long product names/prices, and check CI performance build result.
