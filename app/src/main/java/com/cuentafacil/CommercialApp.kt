@@ -8,6 +8,11 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -101,7 +106,31 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     val customer = customers.firstOrNull { it.id == customerId }
     val selectedSaleCustomer = customers.firstOrNull { it.id == saleCustomer }
     val history = remember(ledger) { ledger.sales.asReversed().flatMap { sale -> sale.products.map { Expense(description = it.description,cents = it.cents,category = "Otros",timestamp = sale.timestamp) } } }
-    fun openAccount(id: String) { customerId = id; screen = "account" }
+    val accountListState = rememberLazyListState()
+    var dayOverrides by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var receiptOverrides by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var inlineSaleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var inlineIndex by rememberSaveable { mutableIntStateOf(0) }
+    var inlinePrice by rememberSaveable { mutableStateOf(false) }
+    var inlineDraft by rememberSaveable { mutableStateOf("") }
+    var inlineOriginal by rememberSaveable { mutableStateOf("") }
+    var discardInline by rememberSaveable { mutableStateOf(false) }
+    val inlineFocus = LocalFocusManager.current
+    fun closeInline() { inlineFocus.clearFocus(); inlineSaleId = null }
+    fun guardInline(action: ()->Unit) {
+        if(busy) return
+        if(inlineSaleId != null && inlineDraft != inlineOriginal) discardInline = true
+        else { if(inlineSaleId != null) closeInline(); action() }
+    }
+    if(discardInline) AlertDialog(onDismissRequest = { discardInline = false },
+        title = { Text("Tenés cambios sin guardar") },
+        text = { Text("Si salís de la edición, perderás el cambio.") },
+        confirmButton = { MotionTextButton(onClick = { discardInline = false; closeInline() }) { Text("Salir sin guardar") } },
+        dismissButton = { MotionTextButton(onClick = { discardInline = false }) { Text("Seguir editando") } })
+    fun openAccount(id: String) {
+        if(customerId != id) { dayOverrides = arrayListOf(); receiptOverrides = arrayListOf(); scope.launch { accountListState.scrollToItem(0) } }
+        customerId = id; screen = "account"
+    }
     fun startSale(type: String,id: String? = null) {
         editSaleId = null; editPaymentId = null
         saleReturn = screen
@@ -138,6 +167,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     fun finish() { editSaleId = null; editPaymentId = null; screen = saleReturn; draft = emptyList(); paymentAmount = ""; autoDictate = false }
     fun back() {
         if(busy) return
+        if(screen == "account" && inlineSaleId != null) { guardInline {}; return }
         when(screen) {
             "confirmation" -> { autoDictate = false; screen = "products" }
             "picker" -> screen = when(pickerPurpose) { "confirm" -> "confirmation"; else -> saleReturn }
@@ -179,7 +209,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             SnackbarHost(snackbar)
-            if(canUndo) MotionOutlinedButton(onClick = { vm.undoDeletion { message(if(it) "Movimiento recuperado" else "No se pudo recuperar") } },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Deshacer borrado") }
+            if(canUndo) MotionOutlinedButton(onClick = { guardInline { vm.undoDeletion { message(if(it) "Movimiento recuperado" else "No se pudo recuperar") } } },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Deshacer borrado") }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(!ready && screen != "backup") {
                     Column(Modifier.fillMaxSize().padding(20.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -272,7 +302,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                         val sales = remember(ledger,c.id) { ledger.sales.filter { it.customerId == c.id } }
                         val payments = remember(ledger,c.id) { ledger.payments.filter { it.customerId == c.id } }
                         val movements = remember(sales,payments) { movements(sales,payments) }
-                        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp),contentPadding = PaddingValues(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp),state = accountListState,contentPadding = PaddingValues(vertical = 12.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             item { MotionTextButton(::back) { Text("‹ Clientes") } }
                             item {
                                 Card(Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
@@ -281,16 +311,16 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                         if(c.phone.isNotBlank()) Text(c.phone)
                                         if(c.notes.isNotBlank()) Text(c.notes,style = MaterialTheme.typography.bodyMedium)
                                         if(c.archived) Text("Archivado")
-                                        MotionTextButton(onClick = { editingCustomer = c.id; customerReturn = "account"; screen = "customer" },enabled = !busy) { Text("Editar cliente") }
+                                        MotionTextButton(onClick = { guardInline { editingCustomer = c.id; customerReturn = "account"; screen = "customer" } },enabled = !busy) { Text("Editar cliente") }
                                     }
                                 }
                             }
-                            item { BalancePanel("Saldo pendiente",balance) {
+                            item { BalancePanel("Deuda total del cliente",balance) {
                                 AmountLine("Total comprado",sales.sumOf { it.total })
                                 AmountLine("Total pagado",sales.sumOf { it.received }+payments.sumOf { it.cents })
                             } }
-                            if(!c.archived) item { CommercialAction("Registrar fiado",{ startSale("fiado",c.id) },busy) }
-                            if(balance > 0) item { CommercialAction("Registrar cobro",{ startPayment(c.id) },busy,secondary = true) }
+                            if(!c.archived) item { CommercialAction("Registrar fiado",{ guardInline { startSale("fiado",c.id) } },busy) }
+                            if(balance > 0) item { CommercialAction("Registrar cobro",{ guardInline { startPayment(c.id) } },busy,secondary = true) }
                             item {
                                 MotionOutlinedButton(onClick = {
                                     val statement = buildString {
@@ -306,7 +336,53 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                 },modifier = Modifier.fillMaxWidth()) { Text("Compartir cuenta") }
                             }
                             item { SectionLabel("Movimientos") }
-                            commercialMovementItems(movements,emptyMap(),::editMovement) { if(!busy) deleteTarget = it }
+                            for((date,entries) in movements.groupBy { localDay(it.timestamp) }) {
+                                val dateKey = date.toString()
+                                val today = date == LocalDate.now()
+                                val dayOpen = today != dayOverrides.contains(dateKey)
+                                item(key = "account-day-"+dateKey) {
+                                    Card(colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(when(date) { LocalDate.now() -> "Hoy"; LocalDate.now().minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE",Locale.forLanguageTag("es-AR"))) },style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                                            Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))+" · "+entries.size+" movimientos")
+                                            AmountLine("Total fiado del día",entries.sumOf { it.sale?.credit ?: 0L },debtColor())
+                                            if(entries.any { it.payment != null || (it.sale?.received ?: 0L)>0 }) AmountLine("Total cobrado del día",entries.sumOf { it.payment?.cents ?: it.sale?.received ?: 0L })
+                                            MotionOutlinedButton(onClick = { guardInline { dayOverrides = ArrayList(dayOverrides).apply { if(!remove(dateKey)) add(dateKey) } } },modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if(dayOpen) "Ocultar movimientos del día" else "Ver "+entries.size+" movimientos del día"); Spacer(Modifier.width(6.dp)); Text(if(dayOpen) "▲" else "▼") }
+                                        }
+                                    }
+                                }
+                                if(dayOpen) {
+                                    val orderedSales = entries.filter { it.sale != null }.sortedBy { it.timestamp }
+                                    for(entry in entries) item(key = "account-"+entry.id) {
+                                        val sale = entry.sale
+                                        if(sale == null) MovementCard(entry,emptyMap(),{ guardInline { editMovement(it) } },{ guardInline { deleteTarget = it } })
+                                        else {
+                                            val receiptOpen = today != receiptOverrides.contains(entry.id)
+                                            AccountReceipt(sale,orderedSales.indexOf(entry)+1,receiptOpen,busy,
+                                                toggle = { guardInline { receiptOverrides = ArrayList(receiptOverrides).apply { if(!remove(entry.id)) add(entry.id) } } },
+                                                edit = { guardInline { editMovement(entry) } },
+                                                delete = { guardInline { deleteTarget = entry } },
+                                                activeIndex = if(inlineSaleId == sale.id) inlineIndex else -1,
+                                                priceField = inlinePrice,draft = inlineDraft,change = { inlineDraft = it },
+                                                start = { index,price -> guardInline {
+                                                    inlineSaleId = sale.id; inlineIndex = index; inlinePrice = price
+                                                    inlineOriginal = if(price) Money.edit(sale.products[index].cents) else sale.products[index].description
+                                                    inlineDraft = inlineOriginal
+                                                } },
+                                                cancel = { guardInline {} },
+                                                save = {
+                                                    val product = sale.products[inlineIndex]
+                                                    val cents = if(inlinePrice) Money.parse(inlineDraft) else product.cents
+                                                    if(cents != null && cents > 0 && inlineDraft.isNotBlank()) {
+                                                        val updated = sale.products.mapIndexed { index,p -> if(index != inlineIndex) p else if(inlinePrice) p.copy(cents = cents) else p.copy(description = inlineDraft.trim()) }
+                                                        val next = sale.copy(products = updated,received = if(sale.credit == 0L) updated.sumOf { it.cents } else sale.received)
+                                                        vm.saveSale(next) { ok -> if(ok) closeInline(); message(if(ok) "Cambio guardado" else "No se pudo guardar. Revisá los cobros y la deuda.") }
+                                                    }
+                                                })
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else Box(Modifier.fillMaxSize(),contentAlignment = Alignment.Center) { Text("Cliente no encontrado") }
                     "backup" -> CommercialPage("Respaldo comercial",::back) {
@@ -490,7 +566,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
         }
     }
 }
-@Composable private fun MovementCard(m: Movement,names: Map<String,String>,edit: (Movement)->Unit) {
+@Composable private fun MovementCard(m: Movement,names: Map<String,String>,edit: (Movement)->Unit,delete: (Movement)->Unit) {
     val colors = MaterialTheme.colorScheme
     var open by rememberSaveable { mutableStateOf(false) }
     val s = m.sale
@@ -519,6 +595,72 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
                 MotionOutlinedButton(onClick = { edit(m) },modifier = Modifier.fillMaxWidth()) { Text("Editar cobro") }
             }
             MotionTextButton(onClick = { delete(m) }) { Text("Borrar movimiento",color = colors.error) }
+        }
+    }
+}
+@Composable private fun AccountReceipt(sale: CommercialSale,number: Int,open: Boolean,busy: Boolean,toggle: ()->Unit,edit: ()->Unit,delete: ()->Unit,activeIndex: Int,priceField: Boolean,draft: String,change: (String)->Unit,start: (Int,Boolean)->Unit,cancel: ()->Unit,save: ()->Unit) {
+    val dark = isSystemInDarkTheme()
+    val ink = if(dark) Color(0xFFBDE5CE) else Color(0xFF155C3B)
+    val field = if(dark) Color(0xFF294C3C) else Color(0xFFDCEEE1)
+    val edge = if(dark) Color(0xFF72A589) else Color(0xFF72A589)
+    val paper = if(dark) Color(0xFF202A24) else Color(0xFFF7F8F3)
+    val header = if(dark) Color(0xFF345343) else Color(0xFFE5EAE4)
+    val label = if(sale.credit > 0) "Fiado" else "Venta pagada"
+    Card(Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = paper)) {
+        Column {
+            Surface(color = header) {
+                Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("$label $number",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                    Text(Instant.ofEpochMilli(sale.timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))+" hs · "+sale.products.size+" productos")
+                    AmountLine("Total de la lista",sale.total,debtColor())
+                    if(sale.received > 0 && sale.credit > 0) { AmountLine("Cobrado",sale.received); AmountLine("Saldo fiado",sale.credit,debtColor()) }
+                    MotionOutlinedButton(onClick = toggle,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if(open) "Ocultar productos" else "Ver "+sale.products.size+" productos"); Spacer(Modifier.width(6.dp)); Text(if(open) "▲" else "▼") }
+                }
+            }
+            Column(Modifier.padding(12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if(open) {
+                    Text("Tocá el nombre o el precio para editar.",color = ink,style = MaterialTheme.typography.bodyMedium)
+                    sale.products.forEachIndexed { index,product ->
+                        val stacked = LocalDensity.current.fontScale >= 1.3f
+                        val nameContent: @Composable ()->Unit = { ReceiptField(product.description,ink,field,edge,!busy) { start(index,false) } }
+                        val priceContent: @Composable ()->Unit = { ReceiptField(Money.format(product.cents),ink,field,edge,!busy) { start(index,true) } }
+                        if(stacked) { nameContent(); priceContent() }
+                        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.weight(1.2f)) { nameContent() }
+                            Box(Modifier.weight(1f)) { priceContent() }
+                        }
+                        if(activeIndex == index) {
+                            val requester = remember { FocusRequester() }
+                            var value by remember(priceField,index) { mutableStateOf(TextFieldValue(draft,TextRange(0,draft.length))) }
+                            val focus = LocalFocusManager.current
+                            Surface(color = field,shape = RoundedCornerShape(12.dp),border = BorderStroke(1.dp,edge)) {
+                                Column(Modifier.padding(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(if(priceField) "Editar precio de "+product.description else "Editar nombre del producto",color = ink,fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(value,{ value = it; change(it.text) },modifier = Modifier.fillMaxWidth().focusRequester(requester),singleLine = true,enabled = !busy,keyboardOptions = KeyboardOptions(keyboardType = if(priceField) KeyboardType.Decimal else KeyboardType.Text,imeAction = ImeAction.Done),keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+                                    LaunchedEffect(requester) { requester.requestFocus() }
+                                    val amount = Money.parse(draft)
+                                    val valid = if(priceField) amount != null && amount in 1..999999999999L else draft.isNotBlank() && draft.trim().length <= 120
+                                    if(priceField && valid && amount != null) AmountLine("Nuevo total de la lista",sale.total-product.cents+amount)
+                                    MotionButton(onClick = save,enabled = valid && !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Guardar cambio") }
+                                    MotionOutlinedButton(onClick = cancel,enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    AmountLine("Total de este "+label.lowercase(),sale.total,debtColor())
+                }
+                MotionOutlinedButton(onClick = edit,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if(sale.credit > 0) "Editar este fiado" else "Editar esta venta") }
+                MotionTextButton(onClick = delete,enabled = !busy) { Text("Borrar movimiento",color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+@Composable private fun ReceiptField(label: String,ink: Color,field: Color,edge: Color,enabled: Boolean,action: ()->Unit) {
+    Surface(onClick = action,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),shape = RoundedCornerShape(8.dp),color = field,contentColor = ink,border = BorderStroke(1.dp,edge)) {
+        Row(Modifier.padding(8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label,Modifier.weight(1f),fontWeight = FontWeight.SemiBold)
+            Text("✎",color = ink)
         }
     }
 }
