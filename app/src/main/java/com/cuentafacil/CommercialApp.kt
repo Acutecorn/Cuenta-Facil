@@ -335,19 +335,35 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,statement),"Compartir cuenta"))
                                 },modifier = Modifier.fillMaxWidth()) { Text("Compartir cuenta") }
                             }
-                            item { SectionLabel("Movimientos") }
+                            item { Text("Movimientos",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold) }
+                            item { Text("Tocá el nombre o el precio de un producto para editarlo.",style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant) }
                             for((date,entries) in movements.groupBy { localDay(it.timestamp) }) {
                                 val dateKey = date.toString()
                                 val today = date == LocalDate.now()
                                 val dayOpen = today != dayOverrides.contains(dateKey)
                                 item(key = "account-day-"+dateKey) {
                                     Card(colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(when(date) { LocalDate.now() -> "Hoy"; LocalDate.now().minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE",Locale.forLanguageTag("es-AR"))) },style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
-                                            Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))+" · "+entries.size+" movimientos")
-                                            AmountLine("Total fiado del día",entries.sumOf { it.sale?.credit ?: 0L },debtColor())
-                                            if(entries.any { it.payment != null || (it.sale?.received ?: 0L)>0 }) AmountLine("Total cobrado del día",entries.sumOf { it.payment?.cents ?: it.sale?.received ?: 0L })
-                                            MotionOutlinedButton(onClick = { guardInline { dayOverrides = ArrayList(dayOverrides).apply { if(!remove(dateKey)) add(dateKey) } } },modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if(dayOpen) "Ocultar movimientos del día" else "Ver "+entries.size+" movimientos del día"); Spacer(Modifier.width(6.dp)); Text(if(dayOpen) "▲" else "▼") }
+                                        Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(when(date) { LocalDate.now() -> "Hoy"; LocalDate.now().minusDays(1) -> "Ayer"; else -> date.format(DateTimeFormatter.ofPattern("EEEE",Locale.forLanguageTag("es-AR"))) },style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,modifier = Modifier.weight(1f))
+                                                Text(entries.size.toString()+if(entries.size == 1) " movimiento" else " movimientos",style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Text(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),style = MaterialTheme.typography.bodySmall)
+                                            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text("Fiado del día",style = MaterialTheme.typography.bodyMedium,modifier = Modifier.weight(1f))
+                                                Text(Money.format(entries.sumOf { it.sale?.credit ?: 0L }),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,color = debtColor())
+                                            }
+                                            if(entries.any { it.payment != null || (it.sale?.received ?: 0L) > 0 }) {
+                                                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("Cobrado del día",style = MaterialTheme.typography.bodySmall)
+                                                    Text(Money.format(entries.sumOf { it.payment?.cents ?: it.sale?.received ?: 0L }),style = MaterialTheme.typography.bodyMedium)
+                                                }
+                                            }
+                                            MotionOutlinedButton(onClick = { guardInline { dayOverrides = ArrayList(dayOverrides).apply { if(!remove(dateKey)) add(dateKey) } } },modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                                Text(if(dayOpen) "Ocultar día" else "Ver día")
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(if(dayOpen) "▲" else "▼")
+                                            }
                                         }
                                     }
                                 }
@@ -602,36 +618,36 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
     val dark = isSystemInDarkTheme()
     val ink = if(dark) Color(0xFFBDE5CE) else Color(0xFF155C3B)
     val field = if(dark) Color(0xFF294C3C) else Color(0xFFDCEEE1)
-    val edge = if(dark) Color(0xFF72A589) else Color(0xFF72A589)
+    val edge = Color(0xFF72A589)
     val paper = if(dark) Color(0xFF202A24) else Color(0xFFF7F8F3)
     val header = if(dark) Color(0xFF345343) else Color(0xFFE5EAE4)
     val label = if(sale.credit > 0) "Fiado" else "Venta pagada"
     Card(Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = paper)) {
         Column {
             Surface(color = header) {
-                Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("$label $number",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
-                    Text(Instant.ofEpochMilli(sale.timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))+" hs · "+sale.products.size+" productos")
-                    AmountLine("Total de la lista",sale.total,debtColor())
-                    if(sale.received > 0 && sale.credit > 0) { AmountLine("Cobrado",sale.received); AmountLine("Saldo fiado",sale.credit,debtColor()) }
-                    MotionOutlinedButton(onClick = toggle,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if(open) "Ocultar productos" else "Ver "+sale.products.size+" productos"); Spacer(Modifier.width(6.dp)); Text(if(open) "▲" else "▼") }
+                Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("$label $number",style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,modifier = Modifier.weight(1f))
+                        Text(Money.format(sale.total),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold,color = debtColor())
+                    }
+                    Text(Instant.ofEpochMilli(sale.timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))+" hs · "+sale.products.size+if(sale.products.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
+                    if(sale.received > 0 && sale.credit > 0) {
+                        Text("Cobrado: "+Money.format(sale.received)+" · Pendiente: "+Money.format(sale.credit),style = MaterialTheme.typography.bodySmall)
+                    }
+                    MotionOutlinedButton(onClick = toggle,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if(open) "Ocultar productos" else "Ver productos")
+                        Spacer(Modifier.width(8.dp))
+                        Text(if(open) "▲" else "▼")
+                    }
                 }
             }
-            Column(Modifier.padding(12.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = 10.dp,vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if(open) {
-                    Text("Tocá el nombre o el precio para editar.",color = ink,style = MaterialTheme.typography.bodyMedium)
                     sale.products.forEachIndexed { index,product ->
-                        val stacked = LocalDensity.current.fontScale >= 1.3f
-                        val nameContent: @Composable ()->Unit = { ReceiptField(product.description,ink,field,edge,!busy) { start(index,false) } }
-                        val priceContent: @Composable ()->Unit = { ReceiptField(Money.format(product.cents),ink,field,edge,!busy) { start(index,true) } }
-                        if(stacked) { nameContent(); priceContent() }
-                        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.weight(1.2f)) { nameContent() }
-                            Box(Modifier.weight(1f)) { priceContent() }
-                        }
+                        ReceiptProductRow(product,ink,field,edge,!busy,onName = { start(index,false) },onPrice = { start(index,true) })
                         if(activeIndex == index) {
                             val requester = remember { FocusRequester() }
-                            var value by remember(priceField,index) { mutableStateOf(TextFieldValue(draft,TextRange(0,draft.length))) }
+                            var value by remember(sale.id,priceField,index) { mutableStateOf(TextFieldValue(draft,TextRange(0,draft.length))) }
                             val focus = LocalFocusManager.current
                             Surface(color = field,shape = RoundedCornerShape(12.dp),border = BorderStroke(1.dp,edge)) {
                                 Column(Modifier.padding(10.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -647,21 +663,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
                             }
                         }
                     }
-                    HorizontalDivider()
-                    AmountLine("Total de este "+label.lowercase(),sale.total,debtColor())
                 }
-                MotionOutlinedButton(onClick = edit,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if(sale.credit > 0) "Editar este fiado" else "Editar esta venta") }
+                MotionOutlinedButton(onClick = edit,enabled = !busy,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(if(sale.credit > 0) "Editar este fiado" else "Editar esta venta")
+                }
                 MotionTextButton(onClick = delete,enabled = !busy) { Text("Borrar movimiento",color = MaterialTheme.colorScheme.error) }
             }
         }
     }
 }
-@Composable private fun ReceiptField(label: String,ink: Color,field: Color,edge: Color,enabled: Boolean,action: ()->Unit) {
-    Surface(onClick = action,enabled = enabled,modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),shape = RoundedCornerShape(8.dp),color = field,contentColor = ink,border = BorderStroke(1.dp,edge)) {
-        Row(Modifier.padding(8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label,Modifier.weight(1f),fontWeight = FontWeight.SemiBold)
-            Text("✎",color = ink)
+@Composable private fun ReceiptProductRow(product: SaleProduct,ink: Color,field: Color,edge: Color,enabled: Boolean,onName: ()->Unit,onPrice: ()->Unit) {
+    val stacked = LocalDensity.current.fontScale >= 1.8f
+    Surface(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(8.dp),color = field,border = BorderStroke(1.dp,edge)) {
+        if(stacked) {
+            Column {
+                ReceiptTapTarget(product.description,ink,enabled,onName)
+                HorizontalDivider(color = edge.copy(alpha = 0.5f))
+                ReceiptTapTarget(Money.format(product.cents),ink,enabled,onPrice)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { ReceiptTapTarget(product.description,ink,enabled,onName) }
+                Box(Modifier.width(1.dp).height(36.dp).background(edge.copy(alpha = 0.5f)))
+                Box(Modifier.weight(1f)) { ReceiptTapTarget(Money.format(product.cents),ink,enabled,onPrice) }
+            }
         }
+    }
+}
+@Composable private fun ReceiptTapTarget(label: String,ink: Color,enabled: Boolean,action: ()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled,onClick = action).padding(horizontal = 8.dp,vertical = 6.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label,modifier = Modifier.weight(1f),color = ink,style = MaterialTheme.typography.bodyLarge,fontWeight = FontWeight.SemiBold)
+        Text("✎",color = ink,style = MaterialTheme.typography.bodySmall)
     }
 }
 @Composable private fun CommercialSummary(ledger: CommercialLedger,back: ()->Unit) {
