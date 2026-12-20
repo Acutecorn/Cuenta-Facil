@@ -196,25 +196,11 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                     MotionOutlinedButton(onClick = { autoDictate = false; screen = "products" },enabled = !busy,modifier = Modifier.fillMaxWidth()) { Text("Editar productos y precios") }
                                 }
                             }
-                            Text("Tipo de venta",fontWeight = FontWeight.Bold)
-                            listOf(Triple("paid","Pagado","Cobro completo"),Triple("fiado","Fiado","Anotar en la cuenta"),Triple("partial","Pago parcial","Cobrar una parte")).forEach { (value,label,description) ->
-                                val selected = saleType == value
-                                val accent = if(value == "fiado") debtColor() else colors.primary
-                                Surface(onClick = { saleType = value; if(value != "paid" && saleCustomer == null) { pickerPurpose = "confirm"; screen = "picker" } },
-                                    enabled = !busy,modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(12.dp),
-                                    color = if(selected) colors.secondaryContainer else colors.surfaceContainer,border = BorderStroke(if(selected) 2.dp else 1.dp,if(selected) accent else colors.outline.copy(alpha = 0.3f))) {
-                                    Row(Modifier.padding(12.dp),verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) { Text(label,fontWeight = FontWeight.Bold,color = accent); Text(description,style = MaterialTheme.typography.bodySmall) }
-                                        RadioButton(selected = selected,onClick = null)
-                                    }
-                                }
-                            }
                             if(saleType == "partial") MoneyField(paymentAmount,{ paymentAmount = it },"Importe recibido",busy)
                             if(saleType != "fiado") PaymentMethods(method,{ method = it },busy)
                             BalancePanel("Total de la venta",total) {
                                 AmountLine("Cobrado",received)
                                 AmountLine("Fiado",(total-received).coerceAtLeast(0),debtColor())
-                                if(saleType != "paid" && saleCustomer != null) AmountLine("Nueva deuda",(balances[saleCustomer] ?: 0L)-(ledger.sales.find { it.id == editSaleId && it.customerId == saleCustomer }?.credit ?: 0L)+(total-received).coerceAtLeast(0),debtColor())
                                 MotionButton(onClick = {
                                     val sale = CommercialSale(customerId = saleCustomer,timestamp = draft.first().timestamp,
                                         products = draft.map { SaleProduct(it.description,it.cents) },received = received,method = method)
