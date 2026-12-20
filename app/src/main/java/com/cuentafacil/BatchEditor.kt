@@ -46,7 +46,6 @@ private val rowSaver = listSaver<List<BatchRow>, String>(
     save = { rows -> rows.flatMap { listOf(it.name, it.amount, it.category,it.id) } },
     restore = { values -> values.chunked(4).map { BatchRow(it[0], it[1], it[2],it[3]) } }
 )
-private val batchCategories = listOf("Comida", "Transporte", "Salud", "Servicios", "Hogar", "Otros")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -167,7 +166,6 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
             }
             items(rows, key = { it.id }) { row ->
                 fun edit(value: BatchRow) { rows = rows.map { old -> if (old.id == row.id) value else old } }
-                var categoryOpen by remember { mutableStateOf(false) }
                 var editing by rememberSaveable { mutableStateOf(row.name.isBlank() || Money.parse(row.amount) == null) }
                 val parsedAmount = remember(row.amount) { Money.parse(row.amount) }
                 val valid = row.name.isNotBlank() && parsedAmount != null
@@ -209,19 +207,7 @@ fun BatchEditor(modifier: Modifier, history: List<Expense>, busy: Boolean, autoS
                                 singleLine = true,isError = parsedAmount == null,modifier = Modifier.fillMaxWidth())
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled,onClick = { categoryOpen = true }),
-                                    verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(row.category,style = MaterialTheme.typography.bodyMedium,color = colors.onSurfaceVariant,modifier = Modifier.weight(1f,fill = false))
-                                    AppGlyph("down",tint = colors.primary)
-                                }
-                                DropdownMenu(expanded = categoryOpen && enabled,onDismissRequest = { categoryOpen = false }) {
-                                    batchCategories.forEach { category ->
-                                        DropdownMenuItem(text = { Text(if(row.category == category) "✓ " + category else category) },
-                                            onClick = { edit(row.copy(category = category)); categoryOpen = false })
-                                    }
-                                }
-                            }
+                            Spacer(Modifier.weight(1f))
                             if(valid && !editing) {
                                 IconButton(onClick = { editing = true },enabled = enabled,modifier = Modifier.size(48.dp).semantics { contentDescription = "Editar producto y precio" }) {
                                     AppGlyph("edit",tint = if(enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f))

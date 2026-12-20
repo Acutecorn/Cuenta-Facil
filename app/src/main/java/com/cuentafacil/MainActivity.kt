@@ -61,7 +61,6 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val categories = listOf("Comida", "Transporte", "Salud", "Servicios", "Hogar", "Otros")
 private val locale = Locale.forLanguageTag("es-AR")
 private fun Expense.localDate() = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
 private val expenseDateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm",locale)
@@ -98,8 +97,10 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val backupState by vm.backupState.collectAsStateWithLifecycle()
-    var homeDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
-    var historyDay by rememberSaveable { mutableStateOf<String?>(LocalDate.now().toString()) }
+    var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
+    val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val historyListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val dayListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var tab by rememberSaveable { mutableStateOf("Inicio") }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<Expense?>(null) }
@@ -109,12 +110,12 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun message(text: String) { scope.launch { snackbar.showSnackbar(text) } }
-    BackHandler(editingId != null || tab != "Inicio") { if (!busy) { if (editingId != null) editingId = null else tab = "Inicio" } }
+    BackHandler(editingId != null || selectedDay != null || tab != "Inicio") { if (!busy) { if (editingId != null) editingId = null else if (selectedDay != null) selectedDay = null else tab = "Inicio" } }
     Scaffold(
         bottomBar = {
-            if (editingId == null) NavigationBar {
+            if (editingId == null && selectedDay == null) NavigationBar {
                 listOf("Inicio" to "⌂", "Historial" to "≡", "Resumen" to "▥").forEach { (name, symbol) ->
-                    NavigationBarItem(selected = tab == name, onClick = { tab = name }, icon = { Text(symbol, fontSize = 25.sp) }, label = { Text(name, fontSize = 13.sp) })
+                    NavigationBarItem(selected = tab == name, onClick = { if (!busy) { tab = name; selectedDay = null } }, icon = { Text(symbol, fontSize = 25.sp) }, label = { Text(name, fontSize = 13.sp) })
                 }
             }
         }
@@ -132,10 +133,24 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
             if (id == 0L || expense != null) key(id) {
                 Editor(modifier, expense, expenses, busy, onCancel = { editingId = null }, onSave = { e -> vm.save(e) { ok -> if (ok) { editingId = null; message("Gasto guardado") } else message("No se pudo guardar. Intentá nuevamente.") } }, onDelete = { deleting = expense })
             } else Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (selectedDay != null) {
+            PersonalDayScreen(modifier, selectedDay!!, expenses, busy, dayListState,
+                onBack = { selectedDay = null },
+                onEditExpense = { editingId = it.id },
+                onExpenseOptions = { if (!busy) selected = it },
+                onBatchOptions = { if (!busy) selectedBatch = it },
+                onSaveProduct = { changed, done ->
+                    vm.save(changed) { ok ->
+                        done(ok)
+                        message(if (ok) "Cambio guardado" else "No se pudo guardar. Intentá nuevamente.")
+                    }
+                })
         } else when (tab) {
             "Respaldo" -> BackupScreen(modifier, vm, backupState, busy, expenses.size, { tab = "Inicio" }, ::message)
-            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = it.id }, { editingId = -1L }, { if (!busy) selected = it }, homeDay, { homeDay = it }, backupState, { tab = "Respaldo" }, { if(!busy) selectedBatch = it })
-            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L }, { if (!busy) selected = it }, historyDay, { historyDay = it }, { if(!busy) selectedBatch = it })
+            "Inicio" -> Home(modifier, expenses, { editingId = 0L }, { editingId = -1L },
+                backupState, { tab = "Respaldo" }, { date -> selectedDay = date; scope.launch { dayListState.scrollToItem(0) } }, homeListState)
+            "Historial" -> History(modifier, expenses, { editingId = it.id }, { editingId = 0L },
+                { if (!busy) selected = it }, { date -> selectedDay = date; scope.launch { dayListState.scrollToItem(0) } }, historyListState)
             else -> Summary(modifier, expenses)
         }
             }
@@ -205,14 +220,13 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
 @Composable private fun Heading(text: String) { Text(text, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 @Composable private fun AddButton(onClick: () -> Unit) { MotionButton(onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) { Text("＋ Agregar gasto", fontSize = 18.sp, textAlign = TextAlign.Center) } }
 
-@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, edit: (Expense) -> Unit, batch: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, backupState: BackupState, backup: () -> Unit, batchActions: (String) -> Unit) {
+@Composable private fun Home(modifier: Modifier, expenses: List<Expense>, add: () -> Unit, batch: () -> Unit, backupState: BackupState, backup: () -> Unit, openDay: (String) -> Unit, listState: androidx.compose.foundation.lazy.LazyListState) {
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     val pending = remember(expenses) { expenses.sumOf { if(it.paid) 0L else it.cents } }
     val paid = remember(expenses) { expenses.sumOf { if(it.paid) it.cents else 0L } }
     val today = LocalDate.now()
     val days = remember(expenses,today) { dayDisplays(expenses,today,true) }
-    var openBatch by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
+    LazyColumn(modifier.padding(horizontal = 20.dp),state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
             Card(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -278,122 +292,17 @@ private fun ExpenseApp(vm: ExpenseViewModel = viewModel()) {
                 }
             }
         }
-        dailyExpenses(days,today,expanded,{ openBatch = null; expand(it) },openBatch,{ openBatch = it },edit,actions,batchActions)
+        personalDayItems(days,today,openDay)
     }
 }
 
-// Each day, shopping-list heading and purchase is a separate lazy item.
-// No expanded container measures its entire off-screen contents.
-private fun LazyListScope.dailyExpenses(days: List<DayDisplay>,today: LocalDate,expanded: String?,expand: (String?) -> Unit,openBatch: String?,expandBatch: (String?) -> Unit,edit: (Expense) -> Unit,actions: (Expense) -> Unit,batchActions: (String) -> Unit) {
-    for(day in days) {
-        val dayKey = day.date.toString()
-        val open = expanded == dayKey
-        item(key = "day-"+dayKey,contentType = "day") {
-            DayHeader(day,today,open,{ expand(if(open) null else dayKey) })
-        }
-        if(!open) continue
-        if(day.groups.isEmpty()) item(key = "empty-"+dayKey,contentType = "empty") {
-            Text("No hay gastos registrados para este día.",modifier = Modifier.padding(12.dp))
-        }
-        for(group in day.groups) {
-            val batchId = group.batchId
-            if(batchId == null) {
-                val expense = group.entries.first()
-                item(key = "single-"+expense.id,contentType = "expense") {
-                    DayRail(Modifier.animateItem(fadeInSpec = tween(120),placementSpec = null,fadeOutSpec = null)) {
-                        ExpenseRow(expense,edit,actions)
-                    }
-                }
-            } else {
-                val key = dayKey+"-"+batchId
-                val batchOpen = openBatch == key
-                item(key = "batch-"+key,contentType = "batch") {
-                    DayRail(Modifier.animateItem(fadeInSpec = tween(120),placementSpec = null,fadeOutSpec = null)) {
-                        ShoppingHeader(group,batchOpen,{ expandBatch(if(batchOpen) null else key) },{ batchActions(batchId) })
-                    }
-                }
-                if(batchOpen) for(expense in group.entries) {
-                    item(key = "member-"+expense.id,contentType = "member") {
-                        DayRail(Modifier.animateItem(fadeInSpec = tween(120),placementSpec = null,fadeOutSpec = null)) {
-                            ShoppingMember(expense,edit,actions)
-                        }
-                    }
-                }
+// A day card opens a separate screen; no nested expanded lists.
+private fun LazyListScope.personalDayItems(days: List<DayDisplay>, today: LocalDate, openDay: (String) -> Unit) {
+    for (day in days) {
+        item(key = "day-" + day.date, contentType = "day") {
+            PersonalDayCard(day.date, today, day.count, day.groups.sumOf { it.total }) {
+                openDay(day.date.toString())
             }
-        }
-    }
-}
-
-@Composable
-private fun DayRail(modifier: Modifier = Modifier,content: @Composable () -> Unit) {
-    val railColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-    Box(modifier.fillMaxWidth().padding(start = 9.dp).drawBehind {
-        drawLine(railColor,Offset(0f,-6.dp.toPx()),Offset(0f,size.height+6.dp.toPx()),strokeWidth = 2.dp.toPx())
-    }.padding(start = 12.dp)) { content() }
-}
-
-@Composable
-private fun GroupChevron(open: Boolean) {
-    val color = MaterialTheme.colorScheme.primary
-    val rotation = animateFloatAsState(if(open) 180f else 0f,tween(180),label = "groupArrow")
-    Canvas(Modifier.size(24.dp).graphicsLayer { rotationZ = rotation.value }) {
-        val stroke = 2.4.dp.toPx()
-        drawLine(color,Offset(size.width*0.23f,size.height*0.38f),Offset(size.width*0.5f,size.height*0.65f),strokeWidth = stroke,cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawLine(color,Offset(size.width*0.5f,size.height*0.65f),Offset(size.width*0.77f,size.height*0.38f),strokeWidth = stroke,cap = androidx.compose.ui.graphics.StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun DayHeader(day: DayDisplay,today: LocalDate,open: Boolean,toggle: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Card(onClick = toggle,modifier = Modifier.fillMaxWidth().semantics { stateDescription = if(open) "Expandido" else "Contraído" },
-        shape = RoundedCornerShape(14.dp),colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer,contentColor = colors.onSurface),
-        border = BorderStroke(1.dp,colors.primary.copy(alpha = 0.35f))) {
-        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val date = day.date
-                Text(when(date) { today -> "Hoy"; today.minusDays(1) -> "Ayer"; else -> date.format(weekdayFormat).replaceFirstChar { it.uppercase(locale) } },modifier = Modifier.weight(1f),fontSize = 20.sp,fontWeight = FontWeight.Bold)
-                GroupChevron(open)
-            }
-            Text(day.date.format(shortDateFormat)+" · "+day.count+" gastos",style = MaterialTheme.typography.bodyMedium)
-            Text("Pendiente: "+remember(day.pending) { Money.format(day.pending) },color = colors.primary,fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ShoppingHeader(group: ExpenseGroup,open: Boolean,toggle: () -> Unit,options: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Card(modifier = Modifier.fillMaxWidth().combinedClickable(onClick = toggle,onLongClick = options,onLongClickLabel = "Opciones de la lista")
-        .semantics { stateDescription = if(open) "Expandido" else "Contraído" },
-        shape = RoundedCornerShape(12.dp),border = BorderStroke(1.dp,colors.primary.copy(alpha = 0.35f)),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Text("Lista de compras",modifier = Modifier.weight(1f),style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold)
-                GroupChevron(open)
-            }
-            Text(remember(group.entries.first().timestamp) { Instant.ofEpochMilli(group.entries.first().timestamp).atZone(ZoneId.systemDefault()).format(timeFormat) }+" · "+group.entries.size+if(group.entries.size == 1) " producto" else " productos",style = MaterialTheme.typography.bodySmall)
-            Text("Subtotal: "+remember(group.total) { Money.format(group.total) },color = colors.primary,fontWeight = FontWeight.Bold,style = MaterialTheme.typography.titleLarge)
-            if(group.pending == 0L) Text("✓ Pagado",color = colors.primary)
-            else if(group.paid > 0L) Text("Pendiente: "+remember(group.pending) { Money.format(group.pending) },style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Expense) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(modifier = Modifier.fillMaxWidth().padding(start = 12.dp),shape = RoundedCornerShape(8.dp),
-        color = colors.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().combinedClickable(onClick = { edit(expense) },onLongClick = { actions(expense) },onLongClickLabel = "Opciones del gasto").padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val decoration = if(expense.paid) TextDecoration.LineThrough else TextDecoration.None
-            Text(expense.description,fontSize = 18.sp,fontWeight = FontWeight.SemiBold,textDecoration = decoration)
-            Text(remember(expense.cents) { Money.format(expense.cents) },fontSize = 17.sp,fontWeight = FontWeight.Medium,textDecoration = decoration)
-            if(expense.paid) Text("✓ Pagado",color = colors.primary,style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -413,7 +322,6 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(e.description, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textDecoration = if (e.paid) TextDecoration.LineThrough else TextDecoration.None)
                 Text(remember(e.timestamp) { e.dateText() }, style = MaterialTheme.typography.bodySmall)
-                Text(e.category, style = MaterialTheme.typography.bodySmall)
                 if(e.paid) Text("✓ Pagado",color = MaterialTheme.colorScheme.primary,fontWeight = FontWeight.Bold,fontSize = 15.sp)
                 else Text("Pendiente",style = MaterialTheme.typography.bodySmall)
             }
@@ -422,22 +330,21 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
     }
 }
 
-@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit, expanded: String?, expand: (String?) -> Unit, batchActions: (String) -> Unit) {
+@Composable private fun History(modifier: Modifier, expenses: List<Expense>, edit: (Expense) -> Unit, add: () -> Unit, actions: (Expense) -> Unit, openDay: (String) -> Unit, listState: androidx.compose.foundation.lazy.LazyListState) {
     var search by rememberSaveable { mutableStateOf("") }
     val filtered = remember(expenses,search) {
         val query = search.trim()
-        if(query.isEmpty()) expenses else expenses.filter { it.description.contains(query,true) || it.category.contains(query,true) }
+        if(query.isEmpty()) expenses else expenses.filter { it.description.contains(query,true) }
     }
     val today = LocalDate.now()
     val days = remember(filtered,today) { dayDisplays(filtered,today,false) }
-    var openBatch by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
+    LazyColumn(modifier.padding(horizontal = 20.dp),state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Heading("Historial") }
         item { OutlinedTextField(search, { search = it }, label = { Text("Buscar gasto") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
         item { AddButton(add) }
         if (filtered.isEmpty()) item { Text("No hay gastos para mostrar.") }
         if (search.isNotBlank()) items(filtered, key = { it.id }) { ExpenseRow(it, edit, actions, Modifier.animateItem(fadeInSpec = tween(250), placementSpec = null, fadeOutSpec = tween(120))) }
-        else dailyExpenses(days,today,expanded,{ openBatch = null; expand(it) },openBatch,{ openBatch = it },edit,actions,batchActions)
+        else personalDayItems(days,today,openDay)
     }
 }
 
@@ -481,8 +388,6 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
         }
         Text("¿Cuánto gastaste?", fontSize = 19.sp, fontWeight = FontWeight.Medium)
         OutlinedTextField(amount, { if (it.length <= 24) amount = it }, prefix = { Text("$ ") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }), singleLine = true, enabled = !busy, isError = amount.isNotBlank() && parsed == null, supportingText = { if (amount.isNotBlank() && parsed == null) Text("Ingresá un importe mayor a cero") }, modifier = Modifier.fillMaxWidth())
-        Text("Categoría (opcional)", fontSize = 18.sp)
-        categories.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { c -> FilterChip(selected = category == c, onClick = { category = c }, enabled = !busy, label = { Text(c, fontSize = 16.sp) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) } } }
         val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         MotionOutlinedButton(onClick = { showDate = true }, enabled = !busy && expense?.batchId == null, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Fecha: ${date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))}", fontSize = 17.sp) }
         if(expense?.batchId != null) Text("Para cambiar la fecha, mantené presionada la lista de compras.",style = MaterialTheme.typography.bodySmall)
@@ -510,8 +415,6 @@ private fun ShoppingMember(expense: Expense,edit: (Expense) -> Unit,actions: (Ex
         item { Heading("Resumen") }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { MotionOutlinedButton(onClick = { offset-- }) { Text("‹", fontSize = 22.sp) }; Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)).replaceFirstChar { it.uppercase(locale) }, fontWeight = FontWeight.Bold); MotionOutlinedButton(onClick = { offset++ }) { Text("›", fontSize = 22.sp) } } }
         item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Total del mes"); Text(animatedMoney(total), fontSize = 32.sp, fontWeight = FontWeight.Bold); Text("Pendiente: ${animatedMoney(current.filterNot { it.paid }.sumOf { it.cents })}"); Text("Pagado: ${animatedMoney(current.filter { it.paid }.sumOf { it.cents })}"); Text("${current.size} gastos registrados") } } }
-        item { Text("Gastos por categoría", style = MaterialTheme.typography.titleLarge) }
-        items(categories) { category -> val value = current.filter { it.category == category }.sumOf { it.cents }; Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category, fontSize = 17.sp); Text(Money.format(value), fontWeight = FontWeight.Medium) }; LinearProgressIndicator(progress = { if (total == 0L) 0f else (value.toDouble() / total).toFloat() }, modifier = Modifier.fillMaxWidth().height(10.dp)) } }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Compras por producto", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)

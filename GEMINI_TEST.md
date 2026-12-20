@@ -8,3 +8,10 @@ The app cannot verify billing tier; a billing-enabled key can incur charges. It 
 ## Branch rule — font scaling and readability
 
 Support large font sizes, but do not preserve a layout structure if it becomes harder to understand. Adjust component text sizes, spacing, grouping, and layout as needed so the screen remains clear and easy to read. Prioritize readability, clear hierarchy, and user comprehension over strict visual consistency across all font scales.
+
+## Personal-use day and shopping-list redesign (2026-12-20)
+- gemini-test only: adapt commercial-dev concept 3 to personal expenses. Home and History show day navigation cards; tapping a day opens a dedicated screen containing full chronological shopping lists and individual expenses. No nested expand/collapse.
+- The day title has a distinct high-contrast header, while list names use separate neutral group headers. The day total shows only the sum of recorded expenses; list totals remain separate.
+- Green name/price fields stack within one product card, with independent tap targets and visible Save/Cancel actions. Inline saves reuse ExpenseViewModel.save and preserve the expense ID, timestamp, category, paid status, and batch membership. Unsaved edits ask for confirmation before navigating back.
+- Category controls are hidden in both expense editors, expense row display, and the monthly category breakdown. Existing stored categories remain intact; new expenses retain their automatic/default categories. No database migration.
+- Device checklist: navigation and scroll restoration; inline save/cancel/Android back; long labels and five-figure prices; shopping list options; 1.0, 1.3, 1.5, 1.8, 2.0 font scales; narrow screens; light/dark modes; backups and Resumen.
