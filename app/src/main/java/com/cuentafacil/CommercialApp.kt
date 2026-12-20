@@ -673,7 +673,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
     }
 }
 @Composable private fun ReceiptProductRow(product: SaleProduct,ink: Color,field: Color,edge: Color,enabled: Boolean,onName: ()->Unit,onPrice: ()->Unit) {
-    val stacked = LocalDensity.current.fontScale >= 1.8f
+    val stacked = LocalDensity.current.fontScale >= 1.3f
     Surface(modifier = Modifier.fillMaxWidth(),shape = RoundedCornerShape(8.dp),color = field,border = BorderStroke(1.dp,edge)) {
         if(stacked) {
             Column {
@@ -683,9 +683,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
             }
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { ReceiptTapTarget(product.description,ink,enabled,onName) }
+                Box(Modifier.weight(0.9f)) { ReceiptTapTarget(product.description,ink,enabled,onName) }
                 Box(Modifier.width(1.dp).height(36.dp).background(edge.copy(alpha = 0.5f)))
-                Box(Modifier.weight(1f)) { ReceiptTapTarget(Money.format(product.cents),ink,enabled,onPrice) }
+                Box(Modifier.weight(1.1f)) { ReceiptTapTarget(Money.format(product.cents),ink,enabled,onPrice) }
             }
         }
     }
