@@ -9,3 +9,10 @@ Customer-first home; automatic dictation from account actions; direct product/pr
 
 ## Commercial audit
 Performance APK only (including Telegram). Customer/search/money/batch/API fields request Done. Saved sales and payments have explicit edit actions; preserve IDs, validate balances and prevent negative debt. Added ledger edit tests. Verify on device; keyboard labels depend on IME. No local build.
+
+## 2026-12-20 commercial-only navigation
+- Commercial APK starts directly in commercial mode. Personal mode switch hidden; personal app remains on separate branch.
+- Customer account actions: Registrar fiado first; Registrar compra removed; Registrar cobro remains when balance is positive.
+- Fully fiado movement displays its title and amount once; partial payments still show remaining fiado balance.
+- Back from product list (hardware/system or Volver) asks whether to discard unsaved changes; default safe choice is to continue editing.
+- Confirm behavior and build on Android; only performance artifact should be built.

@@ -86,10 +86,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF99D5B8), onPrimary = Color(0xFF103B2A), primaryContainer = Color(0xFF214D3B), onPrimaryContainer = Color(0xFFD7F5E3), secondaryContainer = Color(0xFF294C3C), onSecondaryContainer = Color(0xFFD7F5E3), secondary = Color(0xFFB5CCBF), onSecondary = Color(0xFF20382C), background = Color(0xFF111814), surface = Color(0xFF111814), onSurface = Color(0xFFE2EBE4), onBackground = Color(0xFFE2EBE4), surfaceContainer = Color(0xFF202A24), surfaceContainerHigh = Color(0xFF29352D), outline = Color(0xFF85988B)) else lightColorScheme(primary = Color(0xFF24694F), background = Color(0xFFF6F7F9), surface = Color(0xFFF6F7F9), primaryContainer = Color(0xFFD5EBDD))) {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val prefs = remember { context.getSharedPreferences("app_mode",android.content.Context.MODE_PRIVATE) }
-                var commercial by rememberSaveable { mutableStateOf(prefs.getBoolean("commercial",false)) }
-                fun switchMode(value: Boolean) { prefs.edit().putBoolean("commercial",value).apply(); commercial = value }
-                if(commercial) CommercialApp(onPersonal = { switchMode(false) })
-                else ExpenseApp(onCommercial = { switchMode(true) })
+                CommercialApp(onPersonal = {})
             }
         }
     }

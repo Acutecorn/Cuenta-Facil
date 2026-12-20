@@ -84,6 +84,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
     var pickerPurpose by rememberSaveable { mutableStateOf("") }
     var editingCustomer by rememberSaveable { mutableStateOf<String?>(null) }
     var customerReturn by rememberSaveable { mutableStateOf("") }
+    var confirmCancelList by rememberSaveable { mutableStateOf(false) }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val balances = remember(ledger) { ledger.customers.associate { it.id to ledger.balance(it.id) } }
     val customers = remember(ledger) { ledger.customers.sortedBy { it.name.lowercase() } }
@@ -131,12 +132,20 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
             "confirmation" -> { autoDictate = false; screen = "products" }
             "picker" -> screen = when(pickerPurpose) { "confirm" -> "confirmation"; else -> saleReturn }
             "customer" -> screen = customerReturn
-            "products","payment" -> finish()
-            "" -> if(tab != "Inicio") tab = "Inicio" else onPersonal()
+            "products" -> confirmCancelList = true
+            "payment" -> finish()
+            "" -> if(tab != "Inicio") tab = "Inicio"
             else -> screen = ""
         }
     }
     BackHandler(screen.isNotEmpty() || tab != "Inicio") { back() }
+    if(confirmCancelList) AlertDialog(
+        onDismissRequest = { confirmCancelList = false },
+        title = { Text("¿Cancelar la lista?") },
+        text = { Text("Si salís ahora, se perderán los cambios de esta lista que todavía no guardaste.") },
+        confirmButton = { MotionTextButton(onClick = { confirmCancelList = false; finish() }) { Text("Sí, descartar lista") } },
+        dismissButton = { MotionTextButton(onClick = { confirmCancelList = false }) { Text("Seguir con la lista") } }
+    )
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if(uri != null) vm.export(uri) { message(if(it) "Copia comercial guardada y verificada" else "No se pudo guardar la copia") }
     }
@@ -160,7 +169,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(!ready && screen != "backup") {
                     Column(Modifier.fillMaxSize().padding(20.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ModeSwitch(true,onPersonal)
+                        Text("Mi comercio",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
                         if(busy) CircularProgressIndicator()
                         else {
                             Text(error,color = colors.error)
@@ -280,8 +289,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                 AmountLine("Total comprado",sales.sumOf { it.total })
                                 AmountLine("Total pagado",sales.sumOf { it.received }+payments.sumOf { it.cents })
                             } }
-                            if(!c.archived) item { CommercialAction("Registrar compra",{ startSale("paid",c.id) },busy) }
-                            if(!c.archived) item { CommercialAction("Registrar fiado",{ startSale("fiado",c.id) },busy,secondary = true) }
+                            if(!c.archived) item { CommercialAction("Registrar fiado",{ startSale("fiado",c.id) },busy) }
                             if(balance > 0) item { CommercialAction("Registrar cobro",{ startPayment(c.id) },busy,secondary = true) }
                             item {
                                 MotionOutlinedButton(onClick = {
@@ -329,7 +337,7 @@ internal fun CommercialApp(onPersonal: ()->Unit,vm: CommercialViewModel = viewMo
                                 item {
                                     Card(Modifier.fillMaxWidth(),colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)) {
                                         Column(Modifier.padding(12.dp)) {
-                                            ModeSwitch(true) { if(!busy) onPersonal() }
+
                                             Text("Mi comercio",style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
                                             MotionTextButton(onClick = { screen = "backup" },enabled = !busy) { AppGlyph("backup"); Spacer(Modifier.width(6.dp)); Text("Respaldo") }
                                         }
@@ -497,7 +505,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.commercialMovementIte
                 }
                 s.customerId?.let { names[it] }?.let { Text(it) }
                 Text(commercialDate(s.timestamp),style = MaterialTheme.typography.bodySmall)
-                if(s.credit > 0) Text("Fiado: "+Money.format(s.credit),color = debtColor())
+                if(s.credit > 0 && s.received > 0) Text("Saldo fiado: "+Money.format(s.credit),color = debtColor())
                 if(s.received > 0) Text("Cobrado: "+Money.format(s.received)+" · "+s.method)
                 if(open) s.products.forEach { product -> HorizontalDivider(); Column(Modifier.fillMaxWidth().clickable { edit(m) }.padding(vertical = 8.dp)) { Text(product.description); Text(Money.format(product.cents),fontWeight = FontWeight.Medium) } }
                 MotionOutlinedButton(onClick = { edit(m) },modifier = Modifier.fillMaxWidth()) { Text("Editar venta y productos") }
