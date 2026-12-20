@@ -18,3 +18,10 @@ Performance APK only (including Telegram). Customer/search/money/batch/API field
 - Confirm behavior and build on Android; only performance artifact should be built.
 
 - Commercial automatic backups use a user-selected SAF folder, verified JSON snapshots after successful mutations and restore. Undo deletion is available until the next successful mutation or process restart. Deletion rejects negative balances and archived customers with debt. Device/build verification pending.
+
+
+## Client receipt redesign (cb0d5c9)
+- Client account only: collapsible dates, today open, older dates closed; separate numbered receipts, product prices, individual and daily totals. Green bordered editable fields with pencil indicators and 48dp minimum targets; stack at large font scales.
+- Inline name/price edits use existing saveSale/replaceSale validation and automatic backup; preserve IDs, timestamps, customer and payment semantics. Full-list editor and deletion/undo retained. Unsaved inline changes require discard confirmation; first back closes editor rather than leaving account. Account scroll and expansion state retained across full-list editing.
+- Fixed pre-existing missing delete callback parameter in MovementCard. No storage schema changes. Performance-only workflow unchanged.
+- Verification: source review only; Android compile/device tests pending. Test inline save/rejection, back/IME, large fonts, deletion/undo and automatic backup after edits.
